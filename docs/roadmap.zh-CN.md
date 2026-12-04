@@ -95,6 +95,15 @@
 | `costume-role`：某个组合的某个角色能穿的全部部件 | 已完成 | [服装](spec/costume.zh-CN.md#costume-role) |
 | `costume`：每套服装的各个造型 | 已完成 | [服装](spec/costume.zh-CN.md#costume) |
 
+## 音乐视频
+
+| 形式 | 状态 | 说明 |
+|---|---|---|
+| `music-video-data` | 计划中 | [音乐视频](spec/music-video.zh-CN.md#music-video-data) |
+| `music-video-timeline` | 计划中 | [音乐视频](spec/music-video.zh-CN.md#music-video-timeline)；`effect` 这个 part 的时间轴需要另一种形式 |
+| `shader-program` | 计划中 | [着色器程序](spec/shader-program.zh-CN.md) |
+| Clip 二进制 | 计划中 | [Clip 二进制](spec/clip-binaries.zh-CN.md) |
+
 ## MySekai
 
 | 形式 | 状态 | 说明 |

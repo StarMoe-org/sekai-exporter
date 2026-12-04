@@ -95,6 +95,15 @@ This page lists every part of the exporter with its state, so that anyone can se
 | `costume-role`: every part a character of a unit can wear | Done | [Costumes](spec/costume.md#costume-role) |
 | `costume`: the looks of each costume | Done | [Costumes](spec/costume.md#costume) |
 
+## Music videos
+
+| Form | State | Notes |
+|---|---|---|
+| `music-video-data` | Planned | [Music videos](spec/music-video.md#music-video-data) |
+| `music-video-timeline` | Planned | [Music videos](spec/music-video.md#music-video-timeline); the timeline of the `effect` part needs a form of its own |
+| `shader-program` | Planned | [Shader program](spec/shader-program.md) |
+| Clip binaries | Planned | [Clip binaries](spec/clip-binaries.md) |
+
 ## MySekai
 
 | Form | State | Notes |

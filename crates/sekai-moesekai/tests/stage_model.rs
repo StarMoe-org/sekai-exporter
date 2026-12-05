@@ -3,12 +3,16 @@
 #![cfg(feature = "music-video")]
 
 use sekai_convert::{
-    Asset, Chunk, Content, Context, ConvertError, Converter, Object, ObjectId, ObjectIndex, PPtr,
-    Value,
+    Asset, Chunk, Content, Context, ConvertError, Converter, EngineObject, Object, ObjectId,
+    ObjectIndex, PPtr, Value,
 };
 use sekai_moesekai::roots;
 use sekai_moesekai::stage_model::StageModel;
 use serde_json::{Value as Json, json};
+
+/// The file of the engine's own resources among those a reference may name, and its name.
+const ENGINE: i32 = 9;
+const ENGINE_FILE: &str = "Library/unity default resources";
 
 /// One bundle with one file, holding the given objects.
 struct Bundle(Vec<Object>);
@@ -39,6 +43,17 @@ impl Context for Bundle {
 
     fn file_name(&self, _from: ObjectId) -> Result<&str, ConvertError> {
         Ok("CAB-test")
+    }
+
+    fn engine_object(
+        &self,
+        _from: ObjectId,
+        reference: PPtr,
+    ) -> Result<Option<EngineObject>, ConvertError> {
+        Ok((reference.file_id == ENGINE).then(|| EngineObject {
+            file: ENGINE_FILE.to_owned(),
+            path_id: reference.path_id,
+        }))
     }
 }
 
@@ -648,6 +663,38 @@ fn a_mesh_without_vertices_is_not_drawn() {
     assert_eq!(floor.get("mesh"), None);
     assert_eq!(model.get("meshes"), None);
     assert_eq!(model.get("materials"), None);
+}
+
+#[test]
+fn a_renderer_of_a_mesh_of_the_engine_names_its_materials() {
+    let mut bundle = stage();
+    let plane = Value::PPtr(PPtr {
+        file_id: ENGINE,
+        path_id: 10209,
+    });
+    bundle.set(10, "m_Mesh", plane);
+    // The other renderer draws without a material: the material is in the file for the plane alone.
+    bundle.set(12, "m_Materials", list(vec![r(0)]));
+    let asset = convert(&bundle).unwrap();
+    let roles: Vec<&str> = asset.members.iter().map(|m| m.role.as_str()).collect();
+    assert_eq!(roles, ["model", "components", "texture/0"]);
+    let model = model(&asset);
+    let floor = node(&model, "floor");
+    assert_eq!(
+        floor["extras"],
+        json!({ "engineMesh": { "file": ENGINE_FILE, "pathId": "10209", "materials": [0] } })
+    );
+    assert_eq!(floor.get("mesh"), None);
+    assert_eq!(model["materials"].as_array().map(Vec::len), Some(1));
+    assert_eq!(model["materials"][0]["name"], "floor_mat");
+    assert_eq!(model["images"][0]["name"], "tex_BG_N_stage_01");
+    // A slot without a material is null.
+    bundle.set(11, "m_Materials", list(vec![r(0), r(31)]));
+    let model = self::model(&convert(&bundle).unwrap());
+    assert_eq!(
+        node(&model, "floor")["extras"]["engineMesh"]["materials"],
+        json!([null, 0])
+    );
 }
 
 #[test]

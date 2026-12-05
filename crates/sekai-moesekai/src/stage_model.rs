@@ -78,6 +78,7 @@ impl Converter for StageModel {
             // A decoration may hold a mesh the artists emptied, which the engine draws nothing
             // for.
             skip_empty_meshes: true,
+            engine_mesh_materials: true,
         };
         let model = model_file(&prefab, &config, cx)?;
         let components = component_document(&prefab, is_listed, cx)?

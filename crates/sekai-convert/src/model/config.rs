@@ -16,6 +16,10 @@ pub struct ModelConfig<'a> {
     /// Whether a renderer whose mesh stores no vertices draws no mesh in the file, as the engine
     /// draws nothing for it. Without it such a mesh fails the file.
     pub skip_empty_meshes: bool,
+    /// Whether a renderer that draws a mesh of the engine's own resources names its materials,
+    /// which then join the file though no mesh of the file is drawn with them. Without it the
+    /// node says which mesh of the engine it draws and nothing of its materials.
+    pub engine_mesh_materials: bool,
 }
 
 /// The keys a form adds to the extras of each node, such as the identity of its source object.

@@ -23,6 +23,8 @@ A form may write several prefabs into one file, such as the scenes of a place. E
 
 A node whose game object is inactive has `extras.active` set to `false`. A node whose renderer is disabled has `extras.enabled` set to `false`. A skin whose `m_RootBone` is a node of the model has that node in `extras.rootBone`. A renderer whose mesh is an object of the engine's own resources (`Library/unity default resources` or `Resources/unity_builtin_extra`), such as its quad, which no bundle holds, draws no mesh in the file, and its node has `extras.engineMesh`: `{ "file": <that file>, "pathId": "<decimal path id>" }`.
 
+A form may choose that a renderer whose mesh is an object of the engine's own resources names its materials: `extras.engineMesh` then has `materials` as well, the material of each slot of the renderer by its place among the materials of the file, `null` for a slot without one. Those materials are in the file with their textures though no mesh of the file is drawn with them, so that a runtime that makes the engine's mesh itself can draw it. Without that choice the node says nothing of its materials.
+
 A form may choose that a renderer whose mesh stores no vertices, and none compressed, draws no mesh in the file, as the engine draws nothing for it. The renderer then adds no material either, and its node has `extras.emptyMesh` set to `true`. Without that choice such a mesh is an error (section 3).
 
 A mesh has one bind pose for each bone slot, and its vertices weigh on slots. When the mesh stores a bone name hash for each slot (`m_BoneNameHashes`), the hash is the CRC-32 of the bone's path below the prefab root, written as [component documents](component-documents.md) write node paths. Each slot binds to a node of the model:
@@ -120,4 +122,4 @@ The mapping above is the change of basis from Unity's coordinates to those of gl
 
 ## 6. Version
 
-Format version: 2. Version 2 draws no mesh for a skinned renderer that cannot be posed, where version 1 failed the asset. A change to any of the above changes the version of every asset form that uses the format. The choice to draw nothing for a mesh without vertices is made by each form, and leaves the files of the forms that do not make it as they were.
+Format version: 2. Version 2 draws no mesh for a skinned renderer that cannot be posed, where version 1 failed the asset. A change to any of the above changes the version of every asset form that uses the format. The choices to draw nothing for a mesh without vertices and to name the materials of a renderer of a mesh of the engine are made by each form, and leave the files of the forms that do not make them as they were.

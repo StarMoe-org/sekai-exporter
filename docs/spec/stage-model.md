@@ -52,6 +52,7 @@ Two scripts of stages are not listed, because their fields refer to objects outs
 The model file is written with these choices:
 
 - A renderer whose mesh stores no vertices draws no mesh, as [model files](model.md) describe for a form that chooses so. A decoration may hold such a mesh, and the engine draws nothing for it.
+- A renderer whose mesh is one of the engine's own names its materials (`extras.engineMesh.materials`), as model files describe for a form that chooses so. A decoration may draw the engine's plane, as a backdrop or behind a screen, and the player makes that mesh itself.
 - Each node has these keys in its `extras`, beside those of every model file:
 
 | Key | Value |
@@ -94,6 +95,7 @@ In the tests of `crates/sekai-moesekai` (`tests/stage_model.rs`), objects built 
 - `animator`, the sorting keys when they are and are not 0, and `bounds` with its mirrored centre, absent for a renderer without a mesh and for one that sets `m_UpdateWhenOffscreen`;
 - that the listed scripts are written with their references to each other, that a script that is not listed may refer outside the prefab, and that a listed one that does gives `unsupported`;
 - that a mesh without vertices draws nothing and adds no mesh, material or image;
+- that a renderer of a mesh of the engine names its materials, which are in the file with their textures;
 - that the same prefab gives the same bytes.
 
 On real bundles, the form is run on every stage and decoration of a version together with the bundles they depend on, and every asset that is not produced is explained. The model files pass the Khronos glTF Validator without errors. The components of every prefab are counted by class and script from the object documents of the same bundles, with the references that leave the prefab, to check that the list of section 2 holds every script of a stage whose references stay inside it and that no animator has a controller. The names of the textures of every `live_pv/model/stage_override_texture` bundle are compared with the image names of the stage and the decorations of its video, and with the file names of their container paths, which name their texture assets.

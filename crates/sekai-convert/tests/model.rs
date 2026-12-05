@@ -356,6 +356,7 @@ fn base_config() -> ModelConfig<'static> {
         node_keys: None,
         material_keys: None,
         skip_empty_meshes: false,
+        engine_mesh_materials: false,
     }
 }
 

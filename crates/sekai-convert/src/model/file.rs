@@ -339,10 +339,12 @@ impl Builder<'_> {
             node.extras.insert("enabled", Json::Bool(false));
         }
         if let Some(engine) = &renderer.engine_mesh {
-            node.extras.insert(
-                "engineMesh",
-                serde_json::json!({ "file": engine.file, "pathId": engine.path_id.to_string() }),
-            );
+            let mut drawn =
+                serde_json::json!({ "file": engine.file, "pathId": engine.path_id.to_string() });
+            if self.config.engine_mesh_materials {
+                drawn["materials"] = serde_json::json!(self.materials_of(renderer)?);
+            }
+            node.extras.insert("engineMesh", drawn);
         }
         let Some(mesh) = renderer.mesh else {
             return Ok(());
@@ -374,16 +376,7 @@ impl Builder<'_> {
             let geometry = Geometry::new(read, &mut self.buffers)?;
             self.geometry.insert(mesh, geometry);
         }
-        let mut materials = Vec::new();
-        for material in array(fields, "m_Materials")? {
-            let material = material
-                .as_pptr()
-                .ok_or_else(|| malformed("a material is not a reference"))?;
-            materials.push(match self.cx.resolve(renderer.object.id, material)? {
-                Some(material) => Some(self.materials.material(material, self.config, self.cx)?),
-                None => None,
-            });
-        }
+        let materials = self.materials_of(renderer)?;
         let (slot_joints, joints) = binding
             .map(|binding| (binding.slot_joints, binding.joints))
             .unzip();
@@ -396,6 +389,25 @@ impl Builder<'_> {
             node.weights = weights(fields, &geometry.mesh)?;
         }
         Ok(())
+    }
+
+    /// The material of each slot of `renderer` among those of the file, which it joins; none for
+    /// a slot without a material.
+    fn materials_of(
+        &mut self,
+        renderer: &Renderer<'_>,
+    ) -> Result<Vec<Option<usize>>, ConvertError> {
+        let mut materials = Vec::new();
+        for material in array(&renderer.object.fields, "m_Materials")? {
+            let material = material
+                .as_pptr()
+                .ok_or_else(|| malformed("a material is not a reference"))?;
+            materials.push(match self.cx.resolve(renderer.object.id, material)? {
+                Some(material) => Some(self.materials.material(material, self.config, self.cx)?),
+                None => None,
+            });
+        }
+        Ok(materials)
     }
 
     /// The glTF mesh of `mesh` drawn with `materials`, skinned when the joint of each bone slot

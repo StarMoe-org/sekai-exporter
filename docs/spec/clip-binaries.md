@@ -59,13 +59,15 @@ The file ends after the last word.
 | `start_time`, `stop_time` | `m_MuscleClip.m_StartTime` and `m_StopTime`, in seconds |
 | `loop` | `m_MuscleClip.m_LoopTime`: whether the clip starts again at its end |
 | `root_transform` | `m_HasGenericRootTransform`: whether the clip drives the transform of the animated object itself, whose path is empty |
-| `streamed` | `words`: the number of words of the streamed clip. `curves` and `discrete_curves`: its `curveCount` and `discreteCurveCount` |
+| `streamed` | `words`: the number of words of the streamed clip. `curves`: its `curveCount`, the number of its curves that are not discrete. `discrete_curves`: its `discreteCurveCount`, the number of its discrete curves. The streamed clip has `curves` + `discrete_curves` curves |
 | `dense` | `words`: the number of words of the dense clip, `frames` · `curves`. `curves`, `frames`, `sample_rate` and `begin_time`: its `m_CurveCount`, `m_FrameCount`, `m_SampleRate` and `m_BeginTime` |
-| `constant` | `words` and `curves`: the number of values of the constant clip |
+| `constant` | `words` and `curves`: the number of values of the constant clip, so the two are equal |
 | `scripts` | The scripts the bindings name, each once, in the order the bindings first name them, as `"<assembly>/<namespace>.<class>"` |
 | `bindings` | The bindings of `m_ClipBindingConstant.genericBindings`, in stored order, by column: entry `i` of every array belongs to binding `i` |
 | `objects` | One entry per entry of `m_ClipBindingConstant.pptrCurveMapping`, the objects that curves of object references name by position. Every entry is `null`: a null reference (§3) |
 | `events` | `m_Events`, in stored order |
+
+The `words` of the three clips add up to `W`.
 
 The columns of `bindings`:
 
@@ -74,11 +76,22 @@ The columns of `bindings`:
 | `path` | The binding's `path`: the CRC-32 of the path of the target below the animated object, and 0 for the animated object itself |
 | `attribute` | The binding's `attribute`: for a `Transform`, the number of the property (below); for a blend shape, the CRC-32 of the channel name, such as `crc32("BS_eye.eye_close")`; otherwise the CRC-32 of the property name, such as `crc32("field of view")` or `crc32("rimColor.r")` |
 | `class_id` | The binding's `typeID`: the class of the component the curve drives |
-| `custom_type` | The binding's `customType`. For Euler angles (`Transform` attribute 4) it is the order of the rotations |
+| `custom_type` | The binding's `customType`. For Euler angles (`Transform` attribute 4) it is the order of the rotations (below) |
 | `script` | For a binding to a script component, the position of its script in `scripts`; otherwise −1 |
 | `value_type` | 0: a 32-bit float. 1: a 32-bit signed integer, the binding's `isIntCurve`. 2: a reference to an object, the binding's `isPPtrCurve` |
 
 Each entry of `events` has the keys `time` (seconds), `function` (`functionName`), `data` (the string parameter), `float` (`floatParameter`) and `int` (`intParameter`).
+
+The orders of the rotations, the engine's `RotationOrder`:
+
+| `custom_type` | The rotations, from the one applied first |
+|---|---|
+| 0 | About X, then Y, then Z |
+| 1 | About X, then Z, then Y |
+| 2 | About Y, then Z, then X |
+| 3 | About Y, then X, then Z |
+| 4 | About Z, then X, then Y: the order of [clip documents](clip-documents.md#2-contents) |
+| 5 | About Z, then Y, then X |
 
 ### Curves
 
@@ -90,7 +103,7 @@ The words of each clip are read as follows.
 - **Dense.** `frames` frames of `curves` values each, frame after frame. The samples of dense curve *i* are value *i* of each frame.
 - **Constant.** Value *i* is constant curve *i*.
 
-A curve of floats (`value_type` 0) has the value that the rules of [clip documents](clip-documents.md#2-contents) give, in 32-bit arithmetic.
+A curve of floats (`value_type` 0) has the value that the rules of [clip documents](clip-documents.md#2-contents) give, in 32-bit arithmetic, except that Euler angles are applied in the order their binding's `custom_type` names, where clip documents always apply them about Z, then X, then Y.
 
 A curve of integers or of object references (`value_type` 1 or 2) is either a discrete streamed curve or a constant curve, and is not interpolated. Its value at a time is one word: the fourth coefficient, `d`, of the last key at or before that time, or the constant. For integers the word is read as a 32-bit signed integer, so its bits are the integer and not a float: 3 is the word `00000003`, and −1 is `FFFFFFFF`. For object references the word is a 32-bit float whose value is a position in `objects`. The first three coefficients of such a key mean nothing and are not always 0; a reader ignores them.
 
@@ -111,7 +124,7 @@ The binary holds what evaluating the clip reads. It does not hold the values the
 | `m_Legacy` or `m_Compressed` is set, a curve list of the legacy representation (`m_FloatCurves`, `m_PPtrCurves`, `m_PositionCurves` and the others) is not empty, or `m_WrapMode` is not 0 | Error `unsupported` |
 | `m_HasMotionFloatCurves` is set, an entry of `m_IndexArray` is not −1, `m_ValueArrayReferencePose` is not empty, or `m_StartX` is not the identity: the clip is a humanoid clip | Error `unsupported` |
 | A setting of `m_MuscleClip` differs from the value that clips made in the editor have: `m_LoopBlend`, `m_LoopBlendOrientation`, `m_LoopBlendPositionY`, `m_LoopBlendPositionXZ`, `m_KeepOriginalOrientation`, `m_KeepOriginalPositionXZ`, `m_HeightFromFeet` and `m_Mirror` false, `m_StartAtOrigin` and `m_KeepOriginalPositionY` true, `m_CycleOffset`, `m_OrientationOffsetY` and `m_Level` 0 | Error `unsupported` |
-| A binding to a `Transform` has an attribute other than 1 to 4 or is not a curve of floats, a binding is a serialized-reference curve, or a binding is both an integer and an object-reference curve | Error `unsupported` |
+| A binding to a `Transform` has an attribute other than 1 to 4 or is not a curve of floats, a binding to Euler angles has a `custom_type` other than 0 to 5, a binding is a serialized-reference curve, or a binding is both an integer and an object-reference curve | Error `unsupported` |
 | A curve of integers or of object references is neither a discrete streamed curve nor a constant curve, or a discrete streamed curve is a curve of floats | Error `unsupported` |
 | An entry of `pptrCurveMapping` is not a null reference | Error `unsupported` |
 | An event has an object parameter | Error `unsupported` |
@@ -120,13 +133,13 @@ The binary holds what evaluating the clip reads. It does not hold the values the
 
 ## 4. Container
 
-The header is JSON without insignificant whitespace before its padding, with the keys in the order of the tables above. Each number of the header is written as the shortest decimal that reads back to the same 32-bit float, possibly with an exponent; the entries of `path` and `attribute` are unsigned 32-bit integers. The padding makes the words start at a multiple of 4 bytes, so a reader on a little-endian machine can take them in place. There are no encoding parameters, and the same clip always gives the same bytes.
+The header is JSON without insignificant whitespace before its padding, with the keys in the order of the tables above. Values are written as in the [`scenario`](scenario.md#2-contents) form: booleans as `true` or `false`, strings with `"`, `\` and control characters escaped and every other character as it is in UTF-8, and integers with all their digits. The numbers the engine stores as 32-bit floats, `sample_rate`, `start_time` and `stop_time`, the `sample_rate` and `begin_time` of `dense`, and the `time` and `float` of each event, are written as the shortest decimal that reads back to the same 32-bit float, possibly with an exponent. Every other number is an integer; the entries of `path` and `attribute` are unsigned 32-bit integers. The padding makes the words start at a multiple of 4 bytes, so a reader on a little-endian machine can take them in place. There are no encoding parameters, and the same clip always gives the same bytes.
 
 As a member the binary has the extension `bin`.
 
 ## 5. Correctness
 
-The words are the stored words and the header holds every other value that evaluation reads, so nothing is rounded or re-encoded, and the rules of §2 are those of Unity's streamed, dense and constant clips. In particular an integer keeps its bits: the game's own data holds −1 as `FFFFFFFF` and, in places, as `7FC00000`, and a reader that takes either as an integer treats both as the game does.
+The words are the stored words and the header holds every other value that evaluation reads, so nothing is rounded or re-encoded, and the rules of §2 are those of Unity's streamed, dense and constant clips. In particular an integer keeps its bits. Besides small integers and −1 (`FFFFFFFF`), the integer curves of the game's data hold the word `7FC00000`, which as a float is not a number; as an integer it is 2143289344, and a reader takes it, like every word of an integer curve, as that integer, without treating any word apart.
 
 Continuous integration builds clips from synthetic values and checks the bytes of a binary: the layout and the padding, the order of the curves with discrete curves, the columns of the bindings and the scripts they share, an integer constant of −1 and a float constant that is not a number, each of the cases above, and that the native build and the WebAssembly build give the same bytes.
 

@@ -65,7 +65,7 @@ One member:
 | `keywords` | `m_KeywordNames`: the keywords of the shader. Programs name them by position |
 | `keyword_flags` | `m_KeywordFlags`: one number for each keyword. In the shaders of the game it is 1 for a keyword the shader declares as local, which only a material enables, and 0 for the others, which the game also enables for all shaders at once |
 | `sub_shaders` | The subshaders (`m_SubShaders`), in stored order |
-| `sources` | The text of each stage of each program, each different text once, in the order the programs first name them |
+| `sources` | The text of each stage of each program, each different text once, in the order the programs first name them, the vertex stage of a program before its fragment stage |
 
 Each property:
 
@@ -138,7 +138,7 @@ Each text of `sources` is a complete GLSL ES shader of one stage, with its lines
 
 The name and the tags of a pass with programs are those of its state; a pass that copies the screen has its tags on the pass, and a pass that stands for another has neither.
 
-**Programs.** The build holds the programs of a pass for OpenGL ES in `progVertex`, vertex and fragment stages together, and those for other graphics interfaces beside them. `m_PlayerSubPrograms` is a list of lists, of which one holds programs. The form writes those of type 2, 3 and 4 and leaves out the others, such as the programs for Vulkan.
+**Programs.** The build holds the programs of a pass for OpenGL ES in `progVertex`, vertex and fragment stages together, and those for other graphics interfaces beside them. `m_PlayerSubPrograms` is a list of lists; those that are not empty hold the same programs, and the form reads the first of them. The form writes those of type 2, 3 and 4 and leaves out the others, such as the programs for Vulkan.
 
 **Program text.** `platforms` lists the graphics interfaces the shader was built for; OpenGL ES 3 is 9. For the position `p` of that entry, `compressedBlob` holds one or more segments: segment `i` is `compressedLengths[p][i]` bytes at `offsets[p][i]`, an LZ4 block of `decompressedLengths[p][i]` bytes. All integers below are 32-bit and little-endian. Segment 0 starts with a table: the number of entries, then for each entry its offset, its length and the segment that holds it. The entry of a program is the entry at its `m_BlobIndex`:
 
@@ -174,7 +174,7 @@ The keywords of an entry are those of `m_KeywordIndices` by name, not always in 
 
 ## 4. Container
 
-The document is UTF-8 JSON without insignificant whitespace, with the keys in the order above. Each number is written as the shortest decimal that reads back to the same 32-bit float, possibly with an exponent; positions, types and requirements are integers. There are no encoding parameters, and the same shader always gives the same bytes.
+The document is UTF-8 JSON without insignificant whitespace, with the keys in the order above. Values are written as in the [`scenario`](scenario.md#2-contents) form: strings with `"`, `\` and control characters escaped and every other character as it is in UTF-8, and integers with all their digits. The numbers the engine stores as 32-bit floats, the entries of `default` and the values of `state`, numbers and the `value` beside a property name alike, are written as the shortest decimal that reads back to the same 32-bit float, possibly with an exponent. Every other number is an integer. There are no encoding parameters, and the same shader always gives the same bytes.
 
 ## 5. Correctness
 

@@ -40,7 +40,7 @@ Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放�
 }
 ```
 
-文档是一个对象，按存储顺序保存 `MusicVideoData` 对象的每个序列化字段，但不含每个 `MonoBehaviour` 都有的四个字段：`m_GameObject`、`m_Enabled`、`m_Script` 与 `m_Name`。字段名与值的写法同 [`scenario`](scenario.zh-CN.md#2-内容) 形式。引擎把脚本的布尔值存为整数，因此开关为 0 或 1。
+文档是一个对象，按存储顺序保存 `MusicVideoData` 对象的每个序列化字段，但不含每个 `MonoBehaviour` 都有的四个字段：`m_GameObject`、`m_Enabled`、`m_Script` 与 `m_Name`。字段名与值的写法同 [`scenario`](scenario.zh-CN.md#2-内容) 形式，每个值按文件为其字段存储的类型写出。引擎把脚本的 `bool` 字段存为 8 位整数，因此开关是数 0 或 1，而不是 `true` 或 `false`。
 
 | 键 | 值 |
 |---|---|
@@ -100,14 +100,14 @@ Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放�
 ] }
 ```
 
-文档的写法与 `scenario-prefab` 文档相同，键与字段值都一样，`format` 为 `"music-video-timeline"`，版本 1：`objects` 先列时间轴，再按遍历（§3）到达的顺序列出它到达的每个对象；指向文档中对象的引用写作 `{"$ref": n}`，`n` 为其在 `objects` 中的位置，空引用写作 `null`。一个对象在文档中有什么，取决于它的类：
+文档的写法与 `scenario-prefab` 文档相同，键与字段值都一样，`format` 为 `"music-video-timeline"`，版本 1：`objects` 先列时间轴，再按遍历（§3）到达的顺序列出它到达的每个对象；指向文档中对象的引用写作 `{"$ref": n}`，`n` 为其在 `objects` 中的位置，空引用写作 `null`。与数据一样，每个值按文件存储的类型写出：脚本的 `bool` 字段（例如 `m_Muted`）与 `m_Enabled` 是 8 位整数，写作 0 或 1；引擎存为 `bool` 的字段（例如 `m_HasGenericRootTransform`）写作 `true` 或 `false`。一个对象在文档中有什么，取决于它的类：
 
 | 类 | 在文档中 |
 |---|---|
 | `MonoBehaviour`（114） | 全部存储字段。时间轴、它的轨道以及保存片段内容的对象都属于这个类 |
 | `AnimationClip`（74） | `member`，即 `clip/<n>`，以及成员所保存的字段以外的存储字段；成员保存的是 `m_MuscleClip`、`m_ClipBindingConstant`、`m_MuscleClipSize`、`m_Events` 与旧式表示的各曲线列表 |
 | `Texture2D`（28） | 持有图像时有 `member`，即 `texture/<n>`；以及除 `image data` 与 `m_StreamData` 之外的存储字段 |
-| `Texture3D`（117） | 全部存储字段。`image data` 是一个字节载荷：引擎存储的体素，其尺寸为 `m_Width`、`m_Height` 与 `m_Depth`，格式为 `m_Format`。游戏时间轴中的查找表有两种格式：8，每个体素四个 8 位分量；48，四个 16 位浮点分量 |
+| `Texture3D`（117） | 全部存储字段。`image data` 是一个字节载荷：引擎存储的体素，其尺寸为 `m_Width`、`m_Height` 与 `m_Depth`，格式为 `m_Format`，即引擎 `GraphicsFormat` 的一个值，而不是二维贴图的 `TextureFormat`。体素先沿 x，再沿 y，最后沿 z 排列。游戏时间轴中的查找表只有一级（`m_MipCount` 为 1），格式有两种：8，即 `R8G8B8A8_UNorm`，每个体素四个 8 位分量；48，即 `R16G16B16A16_SFloat`，四个 16 位浮点分量 |
 | `Material`（21） | 全部存储字段 |
 | `MonoScript`（115）、`Shader`（48） | 只列名称，没有 `fields` |
 
@@ -140,7 +140,7 @@ Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放�
 
 `effect` 这个 part 的时间轴不是本形式的资产：它引用粒子系统、网格与游戏对象，这些属于另一种形式。
 
-**遍历：**同 [`scenario-prefab`](scenario-prefab.zh-CN.md#3-来源) 形式。从时间轴开始，遍历按引用首次出现的顺序访问每个对象一次：对象的字段按存储顺序读取，每个能解析为某个资源包中对象的引用把该对象加到末尾，已列出的除外。遍历不跟随着色器与脚本的引用。时间轴可以到达其他资源包的对象：材质指明它的着色器，后者在着色器的资源包里。
+**遍历：**同 [`scenario-prefab`](scenario-prefab.zh-CN.md#3-来源) 形式。从时间轴开始，遍历按引用首次出现的顺序访问每个对象一次：对象的字段按存储顺序读取，每个能解析为某个资源包中对象的引用把该对象加到末尾，已列出的除外。遍历读取每个存储字段，包括成员保存、文档略去的那些，例如动画 clip 的绑定，它们指明所驱动的脚本。遍历不跟随着色器与脚本的引用。时间轴可以到达其他资源包的对象：材质指明它的着色器，后者在着色器的资源包里。
 
 **读取的字段：**遍历到达的每个对象的全部存储字段；着色器与脚本只读名称。
 

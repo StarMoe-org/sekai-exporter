@@ -40,7 +40,7 @@ One member:
 }
 ```
 
-The document is one object holding every serialized field of the `MusicVideoData` object, in stored order, except the four fields every `MonoBehaviour` has: `m_GameObject`, `m_Enabled`, `m_Script` and `m_Name`. Field names and values are written as in the [`scenario`](scenario.md#2-contents) form. The engine stores a boolean of a script as an integer, so a switch is 0 or 1.
+The document is one object holding every serialized field of the `MusicVideoData` object, in stored order, except the four fields every `MonoBehaviour` has: `m_GameObject`, `m_Enabled`, `m_Script` and `m_Name`. Field names and values are written as in the [`scenario`](scenario.md#2-contents) form, each value by the type the file stores for its field. The engine stores a `bool` field of a script as an 8-bit integer, so a switch is the number 0 or 1, not `true` or `false`.
 
 | Key | Value |
 |---|---|
@@ -100,14 +100,14 @@ The `timeline` member comes first, then the textures and the clips in object ord
 ] }
 ```
 
-The document is written as the `scenario-prefab` document is, keys and field values alike, with `format` `"music-video-timeline"` and version 1: `objects` lists the timeline first, then every object the walk (§3) reaches, in the order it reaches them; a reference to an object of the document is `{"$ref": n}`, `n` its position in `objects`, and a null reference is `null`. What an object has in the document depends on its class:
+The document is written as the `scenario-prefab` document is, keys and field values alike, with `format` `"music-video-timeline"` and version 1: `objects` lists the timeline first, then every object the walk (§3) reaches, in the order it reaches them; a reference to an object of the document is `{"$ref": n}`, `n` its position in `objects`, and a null reference is `null`. As in the data, each value is written by the type the file stores: a `bool` field of a script, such as `m_Muted`, and `m_Enabled` are 8-bit integers, written 0 or 1, while a field the engine stores as `bool`, such as `m_HasGenericRootTransform`, is `true` or `false`. What an object has in the document depends on its class:
 
 | Class | In the document |
 |---|---|
 | `MonoBehaviour` (114) | All stored fields. The timeline, its tracks and the objects that hold the content of their clips are of this class |
 | `AnimationClip` (74) | `member`, `clip/<n>`, and the stored fields other than those the member holds: `m_MuscleClip`, `m_ClipBindingConstant`, `m_MuscleClipSize`, `m_Events` and the curve lists of the legacy representation |
 | `Texture2D` (28) | `member`, `texture/<n>`, when it holds an image, and the stored fields but `image data` and `m_StreamData` |
-| `Texture3D` (117) | All stored fields. `image data` is a byte payload: the voxels as the engine stores them, for the size `m_Width`, `m_Height` and `m_Depth` and the format `m_Format`. The lookup tables of the game's timelines have the formats 8, four 8-bit components for each voxel, and 48, four 16-bit floating-point components |
+| `Texture3D` (117) | All stored fields. `image data` is a byte payload: the voxels as the engine stores them, for the size `m_Width`, `m_Height` and `m_Depth` and the format `m_Format`, a value of the engine's `GraphicsFormat`, not the `TextureFormat` of a two-dimensional texture. The voxels run along x first, then y, then z. The lookup tables of the game's timelines have one level (`m_MipCount` 1) and the formats 8, `R8G8B8A8_UNorm`, four 8-bit components for each voxel, and 48, `R16G16B16A16_SFloat`, four 16-bit floating-point components |
 | `Material` (21) | All stored fields |
 | `MonoScript` (115), `Shader` (48) | Listed by name only, without `fields` |
 
@@ -140,7 +140,7 @@ What the objects hold is what the engine and the game store; the form does not i
 
 The timeline of the `effect` part is not an asset of this form: it refers to particle systems, meshes and game objects, which belong to a form of their own.
 
-**Walk:** as in the [`scenario-prefab`](scenario-prefab.md#3-sources) form. Starting at the timeline, the walk visits each object once, in the order references are first met: the fields of an object are read in stored order, and every reference that resolves to an object of a bundle adds that object at the end, unless it is listed already. The walk does not follow the references of a shader or a script. A timeline can reach objects of other bundles: a material names its shader, which the bundle of the shader holds.
+**Walk:** as in the [`scenario-prefab`](scenario-prefab.md#3-sources) form. Starting at the timeline, the walk visits each object once, in the order references are first met: the fields of an object are read in stored order, and every reference that resolves to an object of a bundle adds that object at the end, unless it is listed already. The walk reads every stored field, also those that a member holds and the document leaves out, such as the bindings of an animation clip, which name the scripts they drive. It does not follow the references of a shader or a script. A timeline can reach objects of other bundles: a material names its shader, which the bundle of the shader holds.
 
 **Fields read:** all stored fields of every object the walk reaches, except those of shaders and scripts beyond their names.
 

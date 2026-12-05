@@ -2,7 +2,7 @@
 
 [English](shader-program.md)
 
-`shader-program` 形式是游戏的一个着色器在构建中为 OpenGL ES 保存的样子——它的属性、关键字、每个通道的状态以及每个程序的 GLSL ES 文本——写成一个 JSON 文档。转换器：`sekai-moesekai` 中的 `shader-program`（feature `music-video`）。形式版本：1。
+`shader-program` 形式是游戏的一个着色器在构建中为 OpenGL ES 保存的样子——它的属性、关键字、每个通道的状态以及每个程序的 GLSL ES 文本——写成一个 JSON 文档。转换器：`sekai-convert` 中的 `shader-program`（feature `shader`）。形式版本：1。
 
 ## 1. 运行时
 

@@ -2,7 +2,7 @@
 
 [中文](shader-program.zh-CN.md)
 
-The `shader-program` form is a shader of the game as the build holds it for OpenGL ES — its properties, its keywords, the state of every pass and the GLSL ES text of every program — as one JSON document. Converter: `shader-program` in `sekai-moesekai` (feature `music-video`). Form version: 1.
+The `shader-program` form is a shader of the game as the build holds it for OpenGL ES — its properties, its keywords, the state of every pass and the GLSL ES text of every program — as one JSON document. Converter: `shader-program` in `sekai-convert` (feature `shader`). Form version: 1.
 
 ## 1. Runtime
 

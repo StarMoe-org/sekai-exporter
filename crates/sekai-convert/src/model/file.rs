@@ -351,6 +351,13 @@ impl Builder<'_> {
         // cannot be posed adds nothing to it.
         let read = match self.geometry.get(&mesh) {
             Some(_) => None,
+            None if self.config.skip_empty_meshes => {
+                let Some(read) = mesh::read_drawn(mesh, self.cx)? else {
+                    node.extras.insert("emptyMesh", Json::Bool(true));
+                    return Ok(());
+                };
+                Some(read)
+            }
             None => Some(mesh::read(mesh, self.cx)?),
         };
         let binding = if renderer.skinned {

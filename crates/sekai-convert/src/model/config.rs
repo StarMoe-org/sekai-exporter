@@ -13,6 +13,9 @@ pub struct ModelConfig<'a> {
     pub node_keys: Option<&'a dyn NodeKeys>,
     /// The keys the form adds to the extras of each material, when it adds any.
     pub material_keys: Option<&'a dyn MaterialKeys>,
+    /// Whether a renderer whose mesh stores no vertices draws no mesh in the file, as the engine
+    /// draws nothing for it. Without it such a mesh fails the file.
+    pub skip_empty_meshes: bool,
 }
 
 /// The keys a form adds to the extras of each node, such as the identity of its source object.

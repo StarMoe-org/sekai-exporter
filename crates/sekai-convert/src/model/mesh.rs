@@ -106,13 +106,32 @@ pub fn mesh_triangles(id: ObjectId, cx: &dyn Context) -> Result<MeshTriangles, C
 
 /// Reads the mesh `id`.
 pub(super) fn read(id: ObjectId, cx: &dyn Context) -> Result<Mesh, ConvertError> {
+    parse(id, &cx.object(id)?.fields, cx)
+}
+
+/// Reads the mesh `id`, or `None` when it stores no vertices, so that nothing is drawn for it.
+pub(super) fn read_drawn(id: ObjectId, cx: &dyn Context) -> Result<Option<Mesh>, ConvertError> {
     let object = cx.object(id)?;
     let fields = &object.fields;
-    if integer(
+    if compressed_vertices(fields)? == 0
+        && count(field(fields, "m_VertexData")?, "m_VertexCount")? == 0
+    {
+        return Ok(None);
+    }
+    parse(id, fields, cx).map(Some)
+}
+
+/// The number of vertices the mesh stores compressed.
+fn compressed_vertices(fields: &Value) -> Result<i64, ConvertError> {
+    integer(
         field(field(fields, "m_CompressedMesh")?, "m_Vertices")?,
         "m_NumItems",
-    )? != 0
-    {
+    )
+}
+
+/// The mesh `id`, whose fields are `fields`.
+fn parse(id: ObjectId, fields: &Value, cx: &dyn Context) -> Result<Mesh, ConvertError> {
+    if compressed_vertices(fields)? != 0 {
         return Err(unsupported("the mesh is compressed"));
     }
     if !array(field(fields, "m_VariableBoneCountWeights")?, "m_Data")?.is_empty() {

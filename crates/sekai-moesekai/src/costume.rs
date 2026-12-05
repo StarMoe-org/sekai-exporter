@@ -94,6 +94,7 @@ impl Converter for CostumeModel {
 const PART: ModelConfig<'static> = ModelConfig {
     node_keys: None,
     material_keys: None,
+    skip_empty_meshes: false,
 };
 
 /// Whether the component document of a part lists `component`.

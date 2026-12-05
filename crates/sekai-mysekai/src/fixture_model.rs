@@ -58,6 +58,7 @@ impl Converter for FixtureModel {
         let config = ModelConfig {
             node_keys: Some(&node_keys),
             material_keys: Some(&ShaderKeys),
+            skip_empty_meshes: false,
         };
         let model = model_file(&prefab, &config, cx)?;
         let mut members = vec![file("model", "glb", model.glb)];

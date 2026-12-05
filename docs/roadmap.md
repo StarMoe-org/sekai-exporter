@@ -95,6 +95,12 @@ This page lists every part of the exporter with its state, so that anyone can se
 | `costume-role`: every part a character of a unit can wear | Done | [Costumes](spec/costume.md#costume-role) |
 | `costume`: the looks of each costume | Done | [Costumes](spec/costume.md#costume) |
 
+## Music videos
+
+| Form | State | Notes |
+|---|---|---|
+| `stage-model`: the stages and stage decorations | Done | [Stage models](spec/stage-model.md). Lens flares and text objects of a stage are not part of version 1 |
+
 ## MySekai
 
 | Form | State | Notes |

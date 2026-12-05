@@ -39,6 +39,7 @@ costume = [
     "dep:serde",
     "dep:serde_json",
 ]
+music-video = ["sekai-convert/model", "dep:serde_json"]
 storage-view = [
     "sekai-convert/image",
     "sekai-convert/audio",

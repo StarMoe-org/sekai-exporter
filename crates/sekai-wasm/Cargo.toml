@@ -19,7 +19,7 @@ sekai-game.workspace = true
 sekai-convert = { workspace = true, features = ["image", "audio", "video", "text", "live2d"] }
 sekai-pipeline.workspace = true
 sekai-mysekai = { workspace = true, features = ["forms"] }
-sekai-moesekai = { workspace = true, features = ["scenario", "virtual-live", "episode", "costume"] }
+sekai-moesekai = { workspace = true, features = ["scenario", "virtual-live", "episode", "costume", "music-video"] }
 sha2 = "0.11.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

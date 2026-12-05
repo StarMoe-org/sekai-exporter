@@ -95,6 +95,12 @@
 | `costume-role`：某个组合的某个角色能穿的全部部件 | 已完成 | [服装](spec/costume.zh-CN.md#costume-role) |
 | `costume`：每套服装的各个造型 | 已完成 | [服装](spec/costume.zh-CN.md#costume) |
 
+## 音乐视频
+
+| 形式 | 状态 | 说明 |
+|---|---|---|
+| `stage-model`：舞台与舞台布景 | 已完成 | [舞台模型](spec/stage-model.zh-CN.md)。舞台的镜头光斑与文字对象不在版本 1 之内 |
+
 ## MySekai
 
 | 形式 | 状态 | 说明 |

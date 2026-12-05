@@ -11,6 +11,8 @@ pub mod roots;
 pub mod scenario;
 #[cfg(feature = "episode")]
 pub mod scenario_prefab;
+#[cfg(feature = "music-video")]
+pub mod stage_model;
 #[cfg(feature = "storage-view")]
 pub mod storage_view;
 #[cfg(feature = "episode")]

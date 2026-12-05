@@ -47,7 +47,9 @@ ID 至少写成四位数字。
 | `Assembly-CSharp/Sekai.Rendering.PlanarReflection` | 把所在节点以下的网格标为舞台镜面反射的镜面 |
 | `Assembly-CSharp/Sekai.Rendering.WaterSurfaceController` | 标出由时间轴的轨道驱动的水面 |
 
-舞台的两种脚本没有列出，因为它们的字段引用了预制体之外的对象，组件文档无法容纳：`Sekai.Rendering.LensFlareSettings`，其光斑图集是另一个资源包中的对象；`TMPro.TextMeshPro`，其字体与材质也是。显示镜头光斑与文字需要本形式以后的版本。`Animator` 也没有列出：播放器只需要知道哪些游戏对象带有它，这由 `animator` 键说明，而它的 Avatar 是预制体之外的对象。
+舞台的两种脚本没有列出，因为它们的字段引用了预制体之外的对象，组件文档无法容纳：`Sekai.Rendering.LensFlareSettings`，其光斑图集是另一个资源包中的对象；`TMPro.TextMeshPro`，其字体与材质也是。显示镜头光斑与文字需要本形式以后的版本。`Animator` 也没有列出：播放器只需要知道哪些游戏对象带有它，这由 `animator` 键说明，而它的 Avatar 是预制体之外的对象。游戏舞台中没有哪个 Animator 指明控制器。
+
+游戏舞台的其他组件只有不绘制任何东西的 `MeshCollider` 与文字的 `RectTransform`，本形式两者都不携带。舞台中没有灯光、相机或粒子系统。
 
 模型文件按以下选择写出：
 
@@ -59,7 +61,7 @@ ID 至少写成四位数字。
 |---|---|
 | `animator` | 游戏对象带有 `Animator` 时为 `true`。否则不存在 |
 | `sortingLayer`、`sortingOrder` | 游戏对象的 `MeshRenderer` 或 `SkinnedMeshRenderer` 的 `m_SortingLayer` 与 `m_SortingOrder`。值为 0 时各自不存在 |
-| `bounds` | `{ "center": [x, y, z], "extent": [x, y, z] }`：`SkinnedMeshRenderer` 为摆好姿势的网格所存的包围盒（`m_AABB`），`extent` 是它沿各轴尺寸的一半。它位于该节点的蒙皮的根骨骼（`skin.extras.rootBone`）的坐标系中；节点没有蒙皮，或蒙皮没有根骨骼时，位于节点自身的坐标系中。渲染器没有指明网格，或设了 `m_UpdateWhenOffscreen` 时不存在 |
+| `bounds` | `{ "center": [x, y, z], "extent": [x, y, z] }`：`SkinnedMeshRenderer` 为摆好姿势的网格所存的包围盒（`m_AABB`），`extent` 是它沿各轴尺寸的一半。它位于渲染器的 `m_RootBone` 所指游戏对象的坐标系中，即该节点的蒙皮的根骨骼（`skin.extras.rootBone`）；`m_RootBone` 为空时，位于节点自身的坐标系中。没有骨骼的渲染器没有蒙皮，其 `m_RootBone` 为空或为它自己的游戏对象（§3）。渲染器没有指明网格，或设了 `m_UpdateWhenOffscreen` 时不存在 |
 
 引擎把动画轨道绑定到它所绑定的游戏对象的 `Animator` 上，因此绑定到根上没有 `Animator` 的模型的轨道什么也不驱动；`animator` 让播放器做到同样的事。引擎给透明渲染器排序时，渲染器的排序层与排序值先于其材质的渲染队列、以及相机到其包围盒中心的距离；包围盒不在相机视野内的渲染器，引擎不绘制。对 `MeshRenderer`，包围盒就是网格的包围盒，由 `POSITION` 访问器给出。对 `SkinnedMeshRenderer`，是它所存的包围盒，除非渲染器设了 `m_UpdateWhenOffscreen`：这时引擎每一帧都测量摆好姿势的网格，所存的包围盒不说明任何东西，所以本形式不写它。
 
@@ -78,7 +80,8 @@ ID 至少写成四位数字。
 
 | 情况 | 结果 |
 |---|---|
-| 渲染器没有把 `m_SortingLayer` 或 `m_SortingOrder` 存为整数，或 `SkinnedMeshRenderer` 没有存 `m_Mesh`、`m_UpdateWhenOffscreen` 或有限的 `m_AABB` | 错误 `malformed` |
+| 渲染器没有把 `m_SortingLayer` 或 `m_SortingOrder` 存为整数，`SkinnedMeshRenderer` 没有存 `m_Mesh` 或 `m_UpdateWhenOffscreen`，或者节点带有其包围盒（§2）的 `SkinnedMeshRenderer` 没有存 `m_RootBone`、`m_Bones` 或有限的 `m_AABB` | 错误 `malformed` |
+| `Animator` 指明了控制器（`m_Controller`）；或者节点带有其包围盒的 `SkinnedMeshRenderer`，其 `m_RootBone` 不是预制体的游戏对象，或在渲染器没有骨骼时是它自己以外的游戏对象，以致模型文件没有指明包围盒的坐标系 | 错误 `unsupported` |
 
 ## 4. 容器
 
@@ -93,6 +96,7 @@ ID 至少写成四位数字。
 - 根规则：按路径与类选中这两个预制体，不选同一资源包中的其他预制体和模型文件，也不选其他资源包中同名的预制体；
 - 成员及其顺序，包括有和没有所列脚本的情形；
 - `animator`、排序键在为 0 和不为 0 时的情形，以及 `bounds` 及其镜像后的中心，并且没有网格的渲染器和设了 `m_UpdateWhenOffscreen` 的渲染器没有它；
+- 带有控制器的 Animator 给出 `unsupported`；没有骨骼的渲染器，根骨骼为它自己的游戏对象时保留包围盒，为其他游戏对象或预制体之外的对象时给出 `unsupported`；
 - 所列脚本连同它们彼此之间的引用被写出，没有列出的脚本可以引用预制体之外的对象，而列出的脚本这样做时结果是 `unsupported`；
 - 没有顶点的网格什么也不画，不加入网格、材质或图像；
 - 绘制引擎网格的渲染器写出它的材质，这些材质连同其贴图在文件中；

@@ -47,7 +47,9 @@ The component document lists the `MonoBehaviour` components with these scripts:
 | `Assembly-CSharp/Sekai.Rendering.PlanarReflection` | Marks the meshes below its node as the mirror of the stage's reflection |
 | `Assembly-CSharp/Sekai.Rendering.WaterSurfaceController` | Marks the water surface a track of the timeline drives |
 
-Two scripts of stages are not listed, because their fields refer to objects outside the prefab, which a component document cannot hold: `Sekai.Rendering.LensFlareSettings`, whose flare atlas is an object of another bundle, and `TMPro.TextMeshPro`, whose font and material are. Showing lens flares and text needs a later version of the form. An `Animator` is not listed either: the player needs to know only which game objects have one, which the key `animator` says, and its avatar is an object outside the prefab.
+Two scripts of stages are not listed, because their fields refer to objects outside the prefab, which a component document cannot hold: `Sekai.Rendering.LensFlareSettings`, whose flare atlas is an object of another bundle, and `TMPro.TextMeshPro`, whose font and material are. Showing lens flares and text needs a later version of the form. An `Animator` is not listed either: the player needs to know only which game objects have one, which the key `animator` says, and its avatar is an object outside the prefab. No animator of the game's stages names a controller.
+
+The other components of the game's stages are a `MeshCollider`, which draws nothing, and the `RectTransform` of a text, and the form carries neither. The stages hold no lights, cameras or particle systems.
 
 The model file is written with these choices:
 
@@ -59,7 +61,7 @@ The model file is written with these choices:
 |---|---|
 | `animator` | `true` when the game object has an `Animator`. Absent otherwise |
 | `sortingLayer`, `sortingOrder` | `m_SortingLayer` and `m_SortingOrder` of the game object's `MeshRenderer` or `SkinnedMeshRenderer`. Each is absent when it is 0 |
-| `bounds` | `{ "center": [x, y, z], "extent": [x, y, z] }`: the box a `SkinnedMeshRenderer` stores for its posed mesh (`m_AABB`), half its size along each axis in `extent`. It is in the frame of the root bone of the node's skin (`skin.extras.rootBone`), or of the node itself when the node has no skin or its skin no root bone. Absent when the renderer names no mesh, or sets `m_UpdateWhenOffscreen` |
+| `bounds` | `{ "center": [x, y, z], "extent": [x, y, z] }`: the box a `SkinnedMeshRenderer` stores for its posed mesh (`m_AABB`), half its size along each axis in `extent`. It is in the frame of the game object the renderer's `m_RootBone` names, which is the root bone of the node's skin (`skin.extras.rootBone`), or of the node itself when `m_RootBone` is null. A renderer without bones has no skin, and its `m_RootBone` is null or its own game object (§3). Absent when the renderer names no mesh, or sets `m_UpdateWhenOffscreen` |
 
 The engine binds an animation track to the `Animator` of the game object the track is bound to, so a track bound to a model whose root has none moves nothing; `animator` lets the player do the same. The engine's order of transparent renderers puts the sorting layer and the sorting order of a renderer before the render queue of its material and the distance from the camera to the centre of its box, and the engine leaves out a renderer whose box the camera does not see. For a `MeshRenderer` the box is that of the mesh, which the `POSITION` accessor gives. For a `SkinnedMeshRenderer` it is the stored box, unless the renderer sets `m_UpdateWhenOffscreen`: the engine then measures the posed mesh at every frame and the stored box says nothing, so the form leaves it out.
 
@@ -78,7 +80,8 @@ The model file and the component document are read from the root as their pages 
 
 | Case | Result |
 |---|---|
-| A renderer does not store `m_SortingLayer` or `m_SortingOrder` as integers, or a `SkinnedMeshRenderer` does not store `m_Mesh`, `m_UpdateWhenOffscreen` or a finite `m_AABB` | Error `malformed` |
+| A renderer does not store `m_SortingLayer` or `m_SortingOrder` as integers, a `SkinnedMeshRenderer` does not store `m_Mesh` or `m_UpdateWhenOffscreen`, or one whose box the node has (§2) does not store `m_RootBone`, `m_Bones` or a finite `m_AABB` | Error `malformed` |
+| An `Animator` names a controller (`m_Controller`), or the `m_RootBone` of a `SkinnedMeshRenderer` whose box the node has is not a game object of the prefab, or is another game object than its own while the renderer has no bones, so that the model file does not name the frame of the box | Error `unsupported` |
 
 ## 4. Container
 
@@ -93,6 +96,7 @@ In the tests of `crates/sekai-moesekai` (`tests/stage_model.rs`), objects built 
 - the root rule: the two prefabs by path and class, and neither the other prefabs and model files of the same bundles nor prefabs of the same name in other bundles;
 - the members and their order, with and without listed scripts;
 - `animator`, the sorting keys when they are and are not 0, and `bounds` with its mirrored centre, absent for a renderer without a mesh and for one that sets `m_UpdateWhenOffscreen`;
+- that an animator with a controller gives `unsupported`, and that a renderer without bones keeps its box when its root bone is its own game object and gives `unsupported` when it is another game object or an object outside the prefab;
 - that the listed scripts are written with their references to each other, that a script that is not listed may refer outside the prefab, and that a listed one that does gives `unsupported`;
 - that a mesh without vertices draws nothing and adds no mesh, material or image;
 - that a renderer of a mesh of the engine names its materials, which are in the file with their textures;

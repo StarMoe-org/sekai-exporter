@@ -550,6 +550,13 @@ fn a_node_with_an_animator_says_so() {
 }
 
 #[test]
+fn an_animator_with_a_controller_is_unsupported() {
+    let mut bundle = stage();
+    bundle.set(40, "m_Controller", r(60));
+    assert_eq!(convert(&bundle).expect_err("an error").code, "unsupported");
+}
+
+#[test]
 fn a_skinned_renderer_with_a_mesh_gives_its_stored_box_mirrored() {
     let model = model(&convert(&stage()).unwrap());
     assert_eq!(
@@ -574,6 +581,25 @@ fn a_box_the_engine_does_not_use_is_not_written() {
         node(&model(&convert(&empty).unwrap()), "beam").get("extras"),
         None
     );
+}
+
+#[test]
+fn a_box_is_written_only_in_a_frame_the_model_file_names() {
+    // Without bones, the renderer's own game object as its root bone is the frame of its node.
+    let mut own = stage();
+    own.set(12, "m_RootBone", r(6));
+    assert_eq!(
+        node(&model(&convert(&own).unwrap()), "beam")["extras"]["bounds"]["center"],
+        json!([-1.0, 2.0, 3.0])
+    );
+    // Without bones the node has no skin to name another root bone.
+    let mut other = stage();
+    other.set(12, "m_RootBone", r(2));
+    assert_eq!(convert(&other).expect_err("an error").code, "unsupported");
+    // A root bone outside the prefab is no node of the file.
+    let mut outside = stage();
+    outside.set(12, "m_RootBone", r(60));
+    assert_eq!(convert(&outside).expect_err("an error").code, "unsupported");
 }
 
 #[test]

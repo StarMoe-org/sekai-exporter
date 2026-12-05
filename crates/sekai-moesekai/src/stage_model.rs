@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use sekai_convert::model::{ModelConfig, NodeKeys, Prefab, component_document, model_file};
+use sekai_convert::model::{ModelConfig, Node, NodeKeys, Prefab, component_document, model_file};
 use sekai_convert::{
     Asset, Content, Context, ConvertError, Converter, Cost, CostClass, Member, Object, ObjectId,
-    ObjectIndex, Value,
+    ObjectIndex, PPtr, Value,
 };
 use serde_json::{Value as Json, json};
 
@@ -120,7 +120,7 @@ impl NodeKeys for StageNodes<'_> {
     fn keys(
         &self,
         object: ObjectId,
-        _cx: &dyn Context,
+        cx: &dyn Context,
     ) -> Result<BTreeMap<String, Json>, ConvertError> {
         let node = self
             .prefab
@@ -128,7 +128,12 @@ impl NodeKeys for StageNodes<'_> {
             .ok_or_else(|| malformed("a node is not a game object of the prefab"))?;
         let mut keys = BTreeMap::new();
         let components = node.components();
-        if components.iter().any(|c| c.class_id == ANIMATOR) {
+        if let Some(animator) = components.iter().find(|c| c.class_id == ANIMATOR) {
+            if reference(&animator.fields, "m_Controller")?.path_id != 0 {
+                return Err(unsupported(
+                    "an animator has a controller, which the form does not carry",
+                ));
+            }
             keys.insert("animator".to_owned(), json!(true));
         }
         let renderer = components
@@ -141,7 +146,7 @@ impl NodeKeys for StageNodes<'_> {
                     keys.insert(key.to_owned(), json!(value));
                 }
             }
-            if let Some(bounds) = stored_bounds(renderer)? {
+            if let Some(bounds) = stored_bounds(renderer, node, self.prefab, cx)? {
                 keys.insert("bounds".to_owned(), bounds);
             }
         }
@@ -149,21 +154,39 @@ impl NodeKeys for StageNodes<'_> {
     }
 }
 
-/// The box a skinned renderer stores for its posed mesh, in the frame of the model file, or
-/// `None` when `renderer` is not a skinned renderer with a mesh, or when the engine does not
-/// use the stored box because it measures the posed mesh at every frame
+/// The box a skinned renderer of `node` stores for its posed mesh, in the frame of the model
+/// file, or `None` when `renderer` is not a skinned renderer with a mesh, or when the engine
+/// does not use the stored box because it measures the posed mesh at every frame
 /// (`m_UpdateWhenOffscreen`).
-fn stored_bounds(renderer: &Object) -> Result<Option<Json>, ConvertError> {
+///
+/// The box is in the frame of the renderer's root bone, or of `node` without one. The model
+/// file names that bone only for the skin of a renderer with bones, so a root bone it cannot
+/// name is unsupported.
+fn stored_bounds(
+    renderer: &Object,
+    node: &Node,
+    prefab: &Prefab,
+    cx: &dyn Context,
+) -> Result<Option<Json>, ConvertError> {
     let fields = &renderer.fields;
     if renderer.class_id != SKINNED_MESH_RENDERER
-        || field(fields, "m_Mesh")?
-            .as_pptr()
-            .ok_or_else(|| malformed("m_Mesh is not a reference"))?
-            .path_id
-            == 0
+        || reference(fields, "m_Mesh")?.path_id == 0
         || flag(fields, "m_UpdateWhenOffscreen")?
     {
         return Ok(None);
+    }
+    if let Some(root) = cx.resolve(renderer.id, reference(fields, "m_RootBone")?)? {
+        let root = prefab.node(root).ok_or_else(|| {
+            unsupported("the root bone of a skinned renderer is not a game object of the prefab")
+        })?;
+        let bones = field(fields, "m_Bones")?
+            .as_array()
+            .ok_or_else(|| malformed("m_Bones is not an array"))?;
+        if bones.is_empty() && !std::ptr::eq(root, node) {
+            return Err(unsupported(
+                "a skinned renderer without bones has a root bone other than its game object",
+            ));
+        }
     }
     let bounds = field(fields, "m_AABB")?;
     let [x, y, z] = vector(bounds, "m_Center")?;
@@ -173,6 +196,16 @@ fn stored_bounds(renderer: &Object) -> Result<Option<Json>, ConvertError> {
 
 fn malformed(message: impl Into<String>) -> ConvertError {
     ConvertError::new("malformed", message)
+}
+
+fn unsupported(message: impl Into<String>) -> ConvertError {
+    ConvertError::new("unsupported", message)
+}
+
+fn reference(value: &Value, name: &str) -> Result<PPtr, ConvertError> {
+    field(value, name)?
+        .as_pptr()
+        .ok_or_else(|| malformed(format!("{name} is not a reference")))
 }
 
 fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, ConvertError> {

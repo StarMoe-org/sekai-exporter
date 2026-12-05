@@ -6,13 +6,13 @@ pub mod costume;
 pub mod episode;
 #[cfg(any(feature = "episode", feature = "virtual-live"))]
 mod graph;
+#[cfg(feature = "music-video")]
+pub mod music_video_stage;
 pub mod roots;
 #[cfg(feature = "scenario")]
 pub mod scenario;
 #[cfg(feature = "episode")]
 pub mod scenario_prefab;
-#[cfg(feature = "music-video")]
-pub mod stage_model;
 #[cfg(feature = "storage-view")]
 pub mod storage_view;
 #[cfg(feature = "episode")]

@@ -1,8 +1,8 @@
-# Stage models
+# Music video stages
 
-[中文](stage-model.zh-CN.md)
+[中文](music-video-stage.zh-CN.md)
 
-The stages the game's 3D music videos are performed on, and the decorations a video adds to its stage. Converter: `stage-model` in `sekai-moesekai` (feature `music-video`).
+The stages the game's 3D music videos are performed on, and the decorations a video adds to its stage. Converter: `music-video-stage` in `sekai-moesekai` (feature `music-video`).
 
 ## 1. Runtime
 
@@ -91,7 +91,7 @@ As the model file, the component document and the texture form describe. The cen
 
 The model file holds every game object, renderer, mesh and material of the prefab the game instantiates, with the values it stores, and the component document holds the fields of the scripts as stored, so a player that interprets them as the engine and the scripts do draws what the game draws. The keys of this form are fields of the renderers, as stored, that decide what the engine draws and in which order.
 
-In the tests of `crates/sekai-moesekai` (`tests/stage_model.rs`), objects built in memory check:
+In the tests of `crates/sekai-moesekai` (`tests/music_video_stage.rs`), objects built in memory check:
 
 - the root rule: the two prefabs by path and class, and neither the other prefabs and model files of the same bundles nor prefabs of the same name in other bundles;
 - the members and their order, with and without listed scripts;

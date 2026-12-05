@@ -99,7 +99,7 @@ This page lists every part of the exporter with its state, so that anyone can se
 
 | Form | State | Notes |
 |---|---|---|
-| `stage-model`: the stages and stage decorations | Done | [Stage models](spec/stage-model.md). Lens flares and text objects of a stage are not part of version 1 |
+| `music-video-stage`: the stages and stage decorations | Done | [Music video stages](spec/music-video-stage.md). Lens flares and text objects of a stage are not part of version 1 |
 
 ## MySekai
 

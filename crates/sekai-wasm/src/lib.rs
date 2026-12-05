@@ -62,7 +62,7 @@ pub fn converters() -> Vec<Box<dyn Converter>> {
         Box::new(ScenarioPrefab),
         Box::new(sekai_moesekai::costume::CostumeModel),
         Box::new(sekai_moesekai::costume::CostumeMotion),
-        Box::new(sekai_moesekai::stage_model::StageModel),
+        Box::new(sekai_moesekai::music_video_stage::MusicVideoStage),
     ]
 }
 

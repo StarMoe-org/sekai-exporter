@@ -1,8 +1,8 @@
-# 舞台模型
+# 音乐视频舞台
 
-[English](stage-model.md)
+[English](music-video-stage.md)
 
-游戏的 3D 音乐视频所在的舞台，以及视频给舞台添加的布景。转换器：`sekai-moesekai` 中的 `stage-model`（feature `music-video`）。
+游戏的 3D 音乐视频所在的舞台，以及视频给舞台添加的布景。转换器：`sekai-moesekai` 中的 `music-video-stage`（feature `music-video`）。
 
 ## 1. 运行时
 
@@ -91,7 +91,7 @@ ID 至少写成四位数字。
 
 模型文件含有游戏所实例化的预制体的每个游戏对象、渲染器、网格与材质，以及它们所存的值；组件文档含有脚本所存的字段。因此按引擎和脚本的方式解释它们的播放器，画出的就是游戏画出的。本形式添加的键是渲染器所存的字段，它们决定引擎画什么、按什么顺序画。
 
-`crates/sekai-moesekai` 的测试（`tests/stage_model.rs`）用在内存中构建的对象检查：
+`crates/sekai-moesekai` 的测试（`tests/music_video_stage.rs`）用在内存中构建的对象检查：
 
 - 根规则：按路径与类选中这两个预制体，不选同一资源包中的其他预制体和模型文件，也不选其他资源包中同名的预制体；
 - 成员及其顺序，包括有和没有所列脚本的情形；

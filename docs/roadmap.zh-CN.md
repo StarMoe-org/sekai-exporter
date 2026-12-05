@@ -99,7 +99,7 @@
 
 | 形式 | 状态 | 说明 |
 |---|---|---|
-| `stage-model`：舞台与舞台布景 | 已完成 | [舞台模型](spec/stage-model.zh-CN.md)。舞台的镜头光斑与文字对象不在版本 1 之内 |
+| `music-video-stage`：舞台与舞台布景 | 已完成 | [音乐视频舞台](spec/music-video-stage.zh-CN.md)。舞台的镜头光斑与文字对象不在版本 1 之内 |
 
 ## MySekai
 

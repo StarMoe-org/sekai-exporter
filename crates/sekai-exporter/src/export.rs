@@ -192,14 +192,14 @@ fn costume() -> Vec<Box<dyn Converter>> {
 
 #[cfg(feature = "music-video")]
 fn music_video() -> Vec<Box<dyn Converter>> {
-    vec![Box::new(sekai_moesekai::stage_model::StageModel)]
+    vec![Box::new(sekai_moesekai::music_video_stage::MusicVideoStage)]
 }
 
 #[cfg(not(feature = "music-video"))]
 fn music_video() -> Vec<Box<dyn Converter>> {
     use sekai_convert::roots::Absent;
-    use sekai_moesekai::roots::stage_model;
-    vec![Absent::boxed("stage-model", stage_model)]
+    use sekai_moesekai::roots::music_video_stage;
+    vec![Absent::boxed("music-video-stage", music_video_stage)]
 }
 
 /// Every converter of this build. `hca_key` decrypts encrypted HCA audio.

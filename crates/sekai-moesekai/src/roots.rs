@@ -131,9 +131,9 @@ const STAGE_PREFABS: &[(&str, &str)] = &[
     ("/live_pv/model/stage_decoration/", "decoration.prefab"),
 ];
 
-/// The roots of the `stage-model` form: the prefabs of the stages and the stage decorations of
+/// The roots of the `music-video-stage` form: the prefabs of the stages and the stage decorations of
 /// the music videos.
-pub fn stage_model(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
+pub fn music_video_stage(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
     object.class_id == GAME_OBJECT && paths.iter().any(|path| is_stage_prefab(path))
 }
 

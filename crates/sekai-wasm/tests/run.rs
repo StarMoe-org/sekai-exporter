@@ -193,7 +193,7 @@ fn converters_cover_every_form() {
             "scenario-prefab",
             "costume-model",
             "costume-motion",
-            "stage-model",
+            "music-video-stage",
         ]
     );
 }

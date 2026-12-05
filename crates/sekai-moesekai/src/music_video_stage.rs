@@ -1,6 +1,6 @@
 //! The stages of the music videos.
 //!
-//! [`StageModel`] produces the `stage-model` form, specified in `docs/spec/stage-model.md`.
+//! [`MusicVideoStage`] produces the `music-video-stage` form, specified in `docs/spec/music-video-stage.md`.
 
 use std::collections::BTreeMap;
 
@@ -45,11 +45,11 @@ const STAGE_MEMORY: u64 = 768 << 20;
 
 /// A stage of the music videos, or a decoration of one.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct StageModel;
+pub struct MusicVideoStage;
 
-impl Converter for StageModel {
+impl Converter for MusicVideoStage {
     fn name(&self) -> &'static str {
-        "stage-model"
+        "music-video-stage"
     }
 
     fn version(&self) -> u32 {
@@ -66,7 +66,7 @@ impl Converter for StageModel {
         script: Option<&str>,
         container_paths: &[String],
     ) -> bool {
-        roots::stage_model(object, script, container_paths)
+        roots::music_video_stage(object, script, container_paths)
     }
 
     fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {

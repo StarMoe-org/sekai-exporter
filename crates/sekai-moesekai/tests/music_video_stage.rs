@@ -1,4 +1,4 @@
-//! The `stage-model` form on objects built in memory.
+//! The `music-video-stage` form on objects built in memory.
 
 #![cfg(feature = "music-video")]
 
@@ -6,8 +6,8 @@ use sekai_convert::{
     Asset, Chunk, Content, Context, ConvertError, Converter, EngineObject, Object, ObjectId,
     ObjectIndex, PPtr, Value,
 };
+use sekai_moesekai::music_video_stage::MusicVideoStage;
 use sekai_moesekai::roots;
-use sekai_moesekai::stage_model::StageModel;
 use serde_json::{Value as Json, json};
 
 /// The file of the engine's own resources among those a reference may name, and its name.
@@ -491,7 +491,7 @@ fn stage() -> Bundle {
 }
 
 fn convert(bundle: &Bundle) -> Result<Asset, ConvertError> {
-    Ok(StageModel.convert(id(1), bundle)?.expect("an asset"))
+    Ok(MusicVideoStage.convert(id(1), bundle)?.expect("an asset"))
 }
 
 fn file(asset: &Asset, role: &str) -> Vec<u8> {
@@ -748,7 +748,7 @@ fn index(class_id: i32) -> ObjectIndex {
 
 #[test]
 fn roots_are_the_prefabs_the_game_loads_of_a_stage_and_of_a_decoration() {
-    let root = |path: &str| roots::stage_model(&index(1), None, &[path.to_owned()]);
+    let root = |path: &str| roots::music_video_stage(&index(1), None, &[path.to_owned()]);
     let base = "assets/sekai/assetbundle/resources/ondemand/live_pv/model";
     assert!(root(&format!("{base}/stage/0001/stage.prefab")));
     assert!(root(&format!(
@@ -773,7 +773,7 @@ fn roots_are_the_prefabs_the_game_loads_of_a_stage_and_of_a_decoration() {
     assert!(!root(&format!(
         "{base}/camera_decoration/0008/decoration.prefab"
     )));
-    assert!(!roots::stage_model(
+    assert!(!roots::music_video_stage(
         &index(4),
         None,
         &[format!("{base}/stage/0001/stage.prefab")]

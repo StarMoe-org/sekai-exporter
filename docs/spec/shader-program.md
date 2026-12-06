@@ -188,7 +188,7 @@ On real bundles, with every shader of a version converted:
 
 A version of the game holds one pair of shaders with the same name, built from two files with the same content; a reader that finds shaders by name takes either.
 
-In the tests of `crates/sekai-moesekai` (`tests/music_video.rs`), a shader built in memory checks:
+In the tests of `crates/sekai-convert` (`tests/shader.rs`), a shader built in memory checks:
 
 - the root rule: shaders that a container lists, and no shader without a container path;
 - the document of a shader with two subshaders, the three kinds of pass, properties of every type, state values that are numbers and that name properties, separate blend states, and programs that share a stage;

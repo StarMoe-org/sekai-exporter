@@ -13,6 +13,7 @@ pub(crate) const TEXTURE_2D_ARRAY: i32 = 187;
 const SPRITE: i32 = 213;
 const FONT: i32 = 128;
 const MONO_BEHAVIOUR: i32 = 114;
+const SHADER: i32 = 48;
 
 /// The script of the build data of a Live2D model.
 const LIVE2D_MODEL_DATA: &str = "Assembly-CSharp/Sekai.Live2D.Live2DBuildModelData";
@@ -103,6 +104,11 @@ pub fn live2d_model(object: &ObjectIndex, script: Option<&str>, _paths: &[String
 /// The roots of the `live2d-motions` form.
 pub fn live2d_motions(object: &ObjectIndex, script: Option<&str>, _paths: &[String]) -> bool {
     object.class_id == MONO_BEHAVIOUR && script == Some(LIVE2D_MOTION_DATA)
+}
+
+/// The roots of the `shader-program` form: the shaders that a container lists.
+pub fn shader_program(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
+    object.class_id == SHADER && !paths.is_empty()
 }
 
 /// The file roots of the `audio` form: the cue sheets a bundle stores as files.

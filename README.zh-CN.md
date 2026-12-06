@@ -70,6 +70,7 @@
 | 3D 服装 | [`costume-model`、`costume-motion`、`costume-role`、`costume`](docs/spec/costume.zh-CN.md)：部件、动作、某团体某角色可穿戴的全部部件，以及每套服装的造型 |
 | 虚拟演唱会 | [`virtual-live-script`](docs/spec/virtual-live-script.zh-CN.md)、[`virtual-live-timeline`](docs/spec/virtual-live-timeline.zh-CN.md) |
 | 3D 音乐视频 | [`music-video-stage`](docs/spec/music-video-stage.zh-CN.md)：舞台与舞台布景，带材质和播放器要运行的脚本 |
+| 着色器 | [`shader-program`](docs/spec/shader-program.zh-CN.md)：每个着色器，连同各通道的状态与各程序的 OpenGL ES GLSL ES 文本 |
 | MySekai | 带材质、碰撞体与导航数据的 [`fixture-model`](docs/spec/fixture-model.zh-CN.md) 与 [`site-model`](docs/spec/site-model.zh-CN.md)；[`mysekai-fixtures`](docs/spec/mysekai-fixtures.zh-CN.md)、[`fixture-meta`、`fixture-areas`](docs/spec/fixture-areas.zh-CN.md)、[`fixture-attach-points`](docs/spec/fixture-attach-points.zh-CN.md)、[`fixture-reactions`](docs/spec/fixture-reactions.zh-CN.md)、[`fixture-talks`](docs/spec/fixture-talks.zh-CN.md)、[`talks`](docs/spec/talks.zh-CN.md)、[`characters`](docs/spec/characters.zh-CN.md)、[`communication-actions`](docs/spec/communication-actions.zh-CN.md)、[`alone-actions`](docs/spec/alone-actions.zh-CN.md)、[`emoticon`、`emoticons`](docs/spec/emoticons.zh-CN.md)、[`facial-table`、`facial-tables`](docs/spec/facial-tables.zh-CN.md)、[`field-camera`](docs/spec/field-camera.zh-CN.md)、[`client-config`](docs/spec/client-config.zh-CN.md) |
 | 客户端安装包 | `client` 视图：player data 中的精灵、字体与界面 prefab（例如没有路径指名的称号边框），以及 streaming assets 中的 cue 表与资源包 |
 | 每个对象 | [对象文档](docs/spec/object-documents.zh-CN.md)：资源包中每个对象的字段，以 JSON 写出，所有引用都已解析，大块载荷另存，尚无形式认领的对象也在其中 |

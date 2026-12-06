@@ -47,6 +47,7 @@ pub fn converters() -> Vec<Box<dyn Converter>> {
         Box::new(sekai_convert::text::Font),
         Box::new(sekai_convert::live2d::Model),
         Box::new(sekai_convert::live2d::Motions),
+        Box::new(sekai_convert::shader::ShaderProgram),
         Box::new(sekai_mysekai::emoticon::Emoticon),
         Box::new(sekai_mysekai::facial::FacialTable),
         Box::new(sekai_mysekai::field_camera::FieldCamera),

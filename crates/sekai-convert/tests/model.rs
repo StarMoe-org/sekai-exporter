@@ -355,6 +355,8 @@ fn base_config() -> ModelConfig<'static> {
     ModelConfig {
         node_keys: None,
         material_keys: None,
+        skip_empty_meshes: false,
+        engine_mesh_materials: false,
     }
 }
 
@@ -594,6 +596,54 @@ fn a_material_key_may_not_take_the_name_of_a_key_of_the_material() {
         assert_eq!(error.code, "malformed");
         assert!(error.message.contains(clash), "{error}");
     }
+}
+
+/// The part with a mesh that stores no vertices and no channels, as the engine stores a mesh that
+/// was emptied.
+fn emptied_part() -> File {
+    let mut file = part();
+    let mesh = file
+        .0
+        .iter_mut()
+        .find(|o| o.id.path_id == 5)
+        .expect("the part has a mesh");
+    *get_mut(&mut mesh.fields, "m_VertexData") = s(vec![
+        ("m_VertexCount", u(0)),
+        ("m_Channels", list(Vec::new())),
+        ("m_DataSize", Value::Bytes(Vec::new())),
+    ]);
+    file
+}
+
+#[test]
+fn a_mesh_without_vertices_fails_the_file() {
+    let file = emptied_part();
+    let prefab = Prefab::read(id(1), &file).expect("a prefab");
+    let error = model_file(&prefab, &base_config(), &file).expect_err("an error");
+    assert_eq!(error.code, "malformed");
+}
+
+#[test]
+fn a_form_may_draw_nothing_for_a_mesh_without_vertices() {
+    let config = ModelConfig {
+        skip_empty_meshes: true,
+        ..base_config()
+    };
+    let file = emptied_part();
+    let prefab = Prefab::read(id(1), &file).expect("a prefab");
+    let model = model_file(&prefab, &config, &file).expect("a model file");
+    let glb = Glb::read(&model.glb);
+    assert_eq!(
+        glb.extras(0),
+        &json!({ "active": false, "emptyMesh": true })
+    );
+    assert_eq!(glb.json["nodes"][0].get("mesh"), None);
+    // The renderer adds nothing to the file: no mesh, no material and no image.
+    assert_eq!(glb.json.get("meshes"), None);
+    assert_eq!(glb.json.get("materials"), None);
+    assert!(model.images.is_empty());
+    // A mesh with vertices is written as without the choice.
+    assert_eq!(part_glb(&config), part_glb(&base_config()));
 }
 
 /// The structure `value` without its field `name`.

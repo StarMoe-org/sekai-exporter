@@ -123,3 +123,25 @@ pub fn costume_motion(object: &ObjectIndex, _script: Option<&str>, paths: &[Stri
             path.contains(COSTUME_MOTIONS) && path.ends_with(".anim")
         })
 }
+
+/// The prefab the game loads from each bundle of a stage of the music videos: the directory of
+/// the bundles in container paths, and the file name of the prefab in the directory of its bundle.
+const STAGE_PREFABS: &[(&str, &str)] = &[
+    ("/live_pv/model/stage/", "stage.prefab"),
+    ("/live_pv/model/stage_decoration/", "decoration.prefab"),
+];
+
+/// The roots of the `music-video-stage` form: the prefabs of the stages and the stage decorations of
+/// the music videos.
+pub fn music_video_stage(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
+    object.class_id == GAME_OBJECT && paths.iter().any(|path| is_stage_prefab(path))
+}
+
+fn is_stage_prefab(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    STAGE_PREFABS.iter().any(|(directory, file)| {
+        path.split_once(directory)
+            .and_then(|(_, below)| below.split_once('/'))
+            .is_some_and(|(bundle, prefab)| !bundle.is_empty() && prefab == *file)
+    })
+}

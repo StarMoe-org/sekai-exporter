@@ -6,6 +6,8 @@ pub mod costume;
 pub mod episode;
 #[cfg(any(feature = "episode", feature = "virtual-live"))]
 mod graph;
+#[cfg(feature = "music-video")]
+pub mod music_video_stage;
 pub mod roots;
 #[cfg(feature = "scenario")]
 pub mod scenario;

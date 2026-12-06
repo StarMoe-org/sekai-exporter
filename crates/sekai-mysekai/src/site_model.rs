@@ -69,6 +69,8 @@ impl Converter for SiteModel {
         let config = ModelConfig {
             node_keys: Some(&node_keys),
             material_keys: Some(&ShaderKeys),
+            skip_empty_meshes: false,
+            engine_mesh_materials: false,
         };
         let scenes: Vec<&Prefab> = prefabs.iter().collect();
         let model = model_scenes(&scenes, package.shown, &config, cx)?;

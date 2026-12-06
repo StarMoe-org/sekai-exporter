@@ -62,7 +62,7 @@ Assets are named by their logical path and asset form, inside the directory name
 
 The lazy evaluator names and fingerprints the assets of a bundle from the unit of that bundle, as the streaming evaluator does, and writes the same documents and members. A request opens only the window of its bundle and reads object bytes only from the bundles of the closure of the asset. Concurrent requests for one fingerprint compute it once. A request can name an asset or a bundle and object.
 
-On `wasm32` the core produces textures, sprites, audio as MP3, text, fonts, scenarios, action sets, scenario backgrounds, virtual live scripts and timelines, Live2D models and motion sets, costume parts and motions, scenario prefabs, and the emoticons, facial tables, field cameras, fixture metadata, fixture models, fixture reactions and site models of MySekai, and they are byte-identical to native output. Video needs the `ffmpeg` program and reports `encoder_unavailable`. An asset estimated to need more than 2 GiB of memory reports `too_large`.
+On `wasm32` the core produces textures, sprites, audio as MP3, text, fonts, scenarios, action sets, scenario backgrounds, virtual live scripts and timelines, Live2D models and motion sets, costume parts and motions, the stages of music videos, scenario prefabs, and the emoticons, facial tables, field cameras, fixture metadata, fixture models, fixture reactions and site models of MySekai, and they are byte-identical to native output. Video needs the `ffmpeg` program and reports `encoder_unavailable`. An asset estimated to need more than 2 GiB of memory reports `too_large`.
 
 ## Disciplines the model depends on
 
@@ -103,7 +103,7 @@ The workspace has fourteen crates in a flat `crates/` directory. A crate boundar
 | 2 | `sekai-encode` | Encoders for decoded content. The canonical encoders are pure Rust and always present; every C dependency of an encoder is confined here, one feature each |
 | 2 | `sekai-publish` | Layouts, stores, the publication protocol and asset listings |
 | 3 | `sekai-pipeline` | The streaming and lazy evaluators and the scheduler. Derivations whose output exists are reused from the catalog, by the database or in memory |
-| 3 | `sekai-moesekai` | Scenarios, episodes, virtual lives, costumes and the storage view |
+| 3 | `sekai-moesekai` | Scenarios, episodes, virtual lives, costumes, the stages of music videos and the storage view |
 | 3 | `sekai-mysekai` | MySekai assets in the full form a game-reproducing runtime needs |
 | 4 | `sekai-exporter` | The command-line program |
 | 4 | `sekai-wasm` | The core exposed to JavaScript |

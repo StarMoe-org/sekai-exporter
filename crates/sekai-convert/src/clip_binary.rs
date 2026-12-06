@@ -168,17 +168,23 @@ pub fn clip_binary(object: &Object, cx: &dyn Context) -> Result<Vec<u8>, Convert
         None => 0,
         Some(value) => count(value, "discreteCurveCount")?,
     };
-    let streamed_curves = continuous + discrete;
+    let streamed_curves = continuous
+        .checked_add(discrete)
+        .ok_or_else(|| malformed("the streamed clip has too many curves"))?;
     let dense_curves = count(field(dense, "m_CurveCount")?, "m_CurveCount")?;
     let frames = count(field(dense, "m_FrameCount")?, "m_FrameCount")?;
     let samples = array(dense, "m_SampleArray")?;
     if frames.checked_mul(dense_curves) != Some(samples.len()) {
         return Err(malformed("the dense sample array has the wrong length"));
     }
-    let total = streamed_curves + dense_curves + constant.len();
-    if total != types.len() {
+    // The counts are stored as 32-bit integers, which a 32-bit `usize` cannot always add.
+    let total = streamed_curves
+        .checked_add(dense_curves)
+        .and_then(|curves| curves.checked_add(constant.len()));
+    if total != Some(types.len()) {
         return Err(malformed(format!(
-            "{total} curves for bindings that take {}",
+            "{} curves for bindings that take {}",
+            total.map_or_else(|| "too many".to_owned(), |total| total.to_string()),
             types.len()
         )));
     }
@@ -333,7 +339,7 @@ fn check_settings(muscle: &Value) -> Result<(), ConvertError> {
     for (name, expected) in FIXED_SETTINGS {
         let value = muscle
             .get(name)
-            .ok_or_else(|| unsupported(format!("the clip has no {name}")))?;
+            .ok_or_else(|| malformed(format!("the field {name} is missing")))?;
         let same = match expected {
             Setting::Flag(expected) => stored_flag(value).is_some_and(|v| v == *expected),
             Setting::Number(expected) => value.as_f64().is_some_and(|v| v == f64::from(*expected)),

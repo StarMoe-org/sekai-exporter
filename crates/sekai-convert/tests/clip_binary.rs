@@ -205,6 +205,7 @@ fn clip() -> Bundle {
         binding(333, VALUE, 114, 0, SCRIPT, false),
         binding(333, COUNT, 114, 0, SCRIPT, true),
         binding(444, COUNT, 114, 0, SCRIPT, true),
+        binding(555, COUNT, 114, 0, SCRIPT, true),
     ];
     let clip = Object {
         id: id(40),
@@ -302,7 +303,12 @@ fn clip() -> Bundle {
                                     "m_ConstantClip",
                                     s(vec![(
                                         "data",
-                                        list(vec![f(0.25), bits(0x7FC0_0000), bits(0xFFBF_FFFF)]),
+                                        list(vec![
+                                            f(0.25),
+                                            bits(0x7FC0_0000),
+                                            bits(0xFFBF_FFFF),
+                                            bits(0xFFFF_FFFF),
+                                        ]),
                                     )]),
                                 ),
                             ]),
@@ -359,6 +365,28 @@ impl Bundle {
         self
     }
 
+    /// Removes the field at `path`, names separated by dots, of the clip.
+    fn remove(&mut self, path: &str) -> &mut Self {
+        let clip = self
+            .0
+            .iter_mut()
+            .find(|o| o.class_id == 74)
+            .expect("a clip");
+        let (parent, name) = path.rsplit_once('.').unwrap_or(("", path));
+        let mut value = &mut clip.fields;
+        for part in parent.split('.').filter(|p| !p.is_empty()) {
+            let Value::Struct(fields) = value else {
+                panic!("{part} is not in a structure")
+            };
+            value = &mut fields.iter_mut().find(|(n, _)| n == part).unwrap().1;
+        }
+        let Value::Struct(fields) = value else {
+            panic!("not a structure")
+        };
+        fields.retain(|(n, _)| n != name);
+        self
+    }
+
     /// Changes the field `name` of binding `n`.
     fn set_binding(&mut self, n: usize, name: &str, to: Value) -> &mut Self {
         let clip = self
@@ -410,11 +438,11 @@ fn a_clip_gives_its_header_and_its_words() {
         r#"{"name":"camera_0001","sample_rate":60,"start_time":0,"stop_time":2.5,"loop":false,"#,
         r#""root_transform":false,"streamed":{"words":31,"curves":3,"discrete_curves":1},"#,
         r#""dense":{"words":6,"curves":3,"frames":2,"sample_rate":30,"begin_time":0.5},"#,
-        r#""constant":{"words":3,"curves":3},"scripts":["Assembly-CSharp/Sekai.Core.Thing"],"#,
-        r#""bindings":{"path":[111,222,111,333,333,444],"#,
-        r#""attribute":[1,2449447467,4,1179814908,2449447467,2449447467],"#,
-        r#""class_id":[4,114,4,114,114,114],"custom_type":[0,0,2,0,0,0],"#,
-        r#""script":[-1,0,-1,0,0,0],"value_type":[0,1,0,0,1,1]},"objects":[],"#,
+        r#""constant":{"words":4,"curves":4},"scripts":["Assembly-CSharp/Sekai.Core.Thing"],"#,
+        r#""bindings":{"path":[111,222,111,333,333,444,555],"#,
+        r#""attribute":[1,2449447467,4,1179814908,2449447467,2449447467,2449447467],"#,
+        r#""class_id":[4,114,4,114,114,114,114],"custom_type":[0,0,2,0,0,0,0],"#,
+        r#""script":[-1,0,-1,0,0,0,0],"value_type":[0,1,0,0,1,1,1]},"objects":[],"#,
         r#""events":[{"time":1.5,"function":"OnCue","data":"a \"b\"\n","float":0.1,"int":-3}]}"#,
     );
     let padded = header.len().next_multiple_of(4);
@@ -424,7 +452,7 @@ fn a_clip_gives_its_header_and_its_words() {
         u32::from_le_bytes(binary[8..12].try_into().unwrap()) as usize,
         padded
     );
-    assert_eq!(u32::from_le_bytes(binary[12..16].try_into().unwrap()), 40);
+    assert_eq!(u32::from_le_bytes(binary[12..16].try_into().unwrap()), 41);
     assert_eq!(
         std::str::from_utf8(&binary[16..16 + header.len()]).unwrap(),
         header
@@ -439,7 +467,8 @@ fn a_clip_gives_its_header_and_its_words() {
         .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
         .collect();
     let dense = [10.0_f32, 20.0, 30.0, 11.0, 21.0, 31.0].map(f32::to_bits);
-    let constants = [0.25_f32.to_bits(), 0x7FC0_0000, 0xFFBF_FFFF];
+    // The integer -1 and two integers that are not numbers as floats, a signalling one among them.
+    let constants = [0.25_f32.to_bits(), 0x7FC0_0000, 0xFFBF_FFFF, 0xFFFF_FFFF];
     let expected: Vec<u32> = STREAMED
         .iter()
         .chain(&dense)
@@ -476,7 +505,7 @@ fn null_object_references_are_listed() {
         .set_binding(4, "isIntCurve", u(0))
         .set_binding(4, "isPPtrCurve", u(1));
     let text = String::from_utf8_lossy(&bundle.binary().unwrap()).into_owned();
-    assert!(text.contains(r#""value_type":[0,1,0,0,2,1]},"objects":[null,null]"#));
+    assert!(text.contains(r#""value_type":[0,1,0,0,2,1,1]},"objects":[null,null]"#));
 }
 
 #[test]
@@ -620,16 +649,44 @@ fn a_broken_clip_is_malformed() {
         Box::new(move |c| {
             c.set(&format!("{STREAMED_CLIP}.data"), words(&infinite));
         }),
+        // A frame time that is not a number, and a frame at +inf that holds keys.
+        Box::new(|c| {
+            let mut words = STREAMED.to_vec();
+            words[22] = 0x7FC0_0000;
+            c.set(&format!("{STREAMED_CLIP}.data"), self::words(&words));
+        }),
+        Box::new(|c| {
+            let mut words = STREAMED.to_vec();
+            words[22] = 0x7F80_0000;
+            c.set(&format!("{STREAMED_CLIP}.data"), self::words(&words));
+        }),
+        // Counts of curves whose sum a 32-bit `usize` does not hold.
+        Box::new(|c| {
+            c.set(&format!("{STREAMED_CLIP}.curveCount"), u(u32::MAX.into()))
+                .set(&format!("{STREAMED_CLIP}.discreteCurveCount"), u(1));
+        }),
+        Box::new(|c| {
+            c.set(&format!("{DENSE}.m_CurveCount"), u(u32::MAX.into()))
+                .set(&format!("{DENSE}.m_FrameCount"), i(0))
+                .set(&format!("{DENSE}.m_SampleArray"), list(vec![]));
+        }),
+        // A setting of the muscle clip that is missing.
+        Box::new(|c| {
+            c.remove("m_MuscleClip.m_Mirror");
+        }),
         // More curves than the bindings take.
         Box::new(|c| {
-            c.set(CONSTANT, list(vec![f(0.0), f(0.0), f(0.0), f(0.0)]));
+            c.set(CONSTANT, list(vec![f(0.0); 5]));
         }),
         Box::new(|c| {
             c.set(&format!("{DENSE}.m_FrameCount"), i(3));
         }),
         // A float constant that is not a number.
         Box::new(|c| {
-            c.set(CONSTANT, list(vec![bits(0x7FC0_0000), bits(0), bits(0)]));
+            c.set(
+                CONSTANT,
+                list(vec![bits(0x7FC0_0000), bits(0), bits(0), bits(0)]),
+            );
         }),
         Box::new(|c| {
             c.set("m_SampleRate", f(f32::INFINITY));

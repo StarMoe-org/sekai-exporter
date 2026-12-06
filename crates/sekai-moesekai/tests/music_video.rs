@@ -334,7 +334,7 @@ fn clip(path_id: i64) -> Object {
                                 ),
                                 (
                                     "m_ConstantClip",
-                                    s(vec![("data", list(vec![f(1.0), f(2.0), f(3.0)]))]),
+                                    s(vec![("data", list(vec![f(1.0), f(2.0), f(3.0), f(0.5)]))]),
                                 ),
                             ]),
                         )]),
@@ -346,16 +346,28 @@ fn clip(path_id: i64) -> Object {
                 s(vec![
                     (
                         "genericBindings",
-                        list(vec![s(vec![
-                            ("path", u(0)),
-                            ("attribute", u(1)),
-                            ("script", r(0)),
-                            ("typeID", i(4)),
-                            ("customType", i(0)),
-                            ("isPPtrCurve", u(0)),
-                            ("isIntCurve", u(0)),
-                            ("isSerializeReferenceCurve", u(0)),
-                        ])]),
+                        list(vec![
+                            s(vec![
+                                ("path", u(0)),
+                                ("attribute", u(1)),
+                                ("script", r(0)),
+                                ("typeID", i(4)),
+                                ("customType", i(0)),
+                                ("isPPtrCurve", u(0)),
+                                ("isIntCurve", u(0)),
+                                ("isSerializeReferenceCurve", u(0)),
+                            ]),
+                            s(vec![
+                                ("path", u(0)),
+                                ("attribute", u(0x4652_8BFC)),
+                                ("script", r(41)),
+                                ("typeID", i(114)),
+                                ("customType", i(0)),
+                                ("isPPtrCurve", u(0)),
+                                ("isIntCurve", u(0)),
+                                ("isSerializeReferenceCurve", u(0)),
+                            ]),
+                        ]),
                     ),
                     ("pptrCurveMapping", empty()),
                 ]),
@@ -527,6 +539,7 @@ fn timeline() -> Bundle {
             ]),
         ),
         clip(40),
+        script(41, "Assembly-CSharp", "Sekai.Core", "CharacterEye"),
     ])
 }
 
@@ -546,7 +559,7 @@ fn a_timeline_lists_what_it_reaches_in_first_reference_order() {
     assert_eq!(
         ids,
         [
-            "1", "2", "3", "7", "4", "5", "8", "9", "6", "40", "10", "11", "13", "14", "12"
+            "1", "2", "3", "7", "4", "5", "8", "9", "6", "40", "10", "11", "13", "41", "14", "12"
         ]
     );
     let lut = &objects[12]["fields"]["image data"]["$bytes"];
@@ -554,7 +567,7 @@ fn a_timeline_lists_what_it_reaches_in_first_reference_order() {
     assert_eq!(lut["member"], payload.as_str());
     assert_eq!(
         roles(&asset),
-        ["timeline", "clip/9", "texture/14", payload.as_str()]
+        ["timeline", "clip/9", "texture/15", payload.as_str()]
     );
 
     // The timeline and its tracks keep every field, references as positions.
@@ -582,16 +595,22 @@ fn a_timeline_lists_what_it_reaches_in_first_reference_order() {
         json!({ "file": "CAB-test", "id": "2", "class": "MonoScript", "class_id": 115,
                 "name": "Unity.Timeline/UnityEngine.Timeline.TimelineAsset" })
     );
+    // The script a binding of the clip names, which only the fields the binary holds refer to.
     assert_eq!(
         objects[13],
+        json!({ "file": "CAB-test", "id": "41", "class": "MonoScript", "class_id": 115,
+                "name": "Assembly-CSharp/Sekai.Core.CharacterEye" })
+    );
+    assert_eq!(
+        objects[14],
         json!({ "file": "CAB-test", "id": "14", "class": "Shader", "class_id": 48,
                 "name": "Sekai/Live/WaterEye" })
     );
     // The material keeps its fields and names its shader and texture.
-    assert_eq!(objects[11]["fields"]["m_Shader"], json!({ "$ref": 13 }));
+    assert_eq!(objects[11]["fields"]["m_Shader"], json!({ "$ref": 14 }));
     assert_eq!(
         objects[11]["fields"]["m_SavedProperties"]["m_TexEnvs"],
-        json!([["_MainTex", { "m_Texture": { "$ref": 14 } }]])
+        json!([["_MainTex", { "m_Texture": { "$ref": 15 } }]])
     );
     // The clip is its binary beside the fields the binary does not hold.
     let clip = &objects[9];
@@ -619,8 +638,8 @@ fn a_timeline_lists_what_it_reaches_in_first_reference_order() {
     let expected = clip_binary(&bundle.object(id(40)).unwrap(), &bundle).unwrap();
     assert_eq!(file(&asset, "clip/9"), expected);
     // The two-dimensional texture is its image; the three-dimensional one keeps its voxels.
-    let texture = &objects[14];
-    assert_eq!(texture["member"], "texture/14");
+    let texture = &objects[15];
+    assert_eq!(texture["member"], "texture/15");
     assert!(texture["fields"].get("image data").is_none());
     assert!(texture["fields"].get("m_StreamData").is_none());
     assert_eq!(lut["size"], LUT.iter().product::<i64>() * 4);

@@ -133,6 +133,8 @@ impl Value {
 /// fraction of a 64-bit float.
 const F32_FRACTION: u32 = 0x007F_FFFF;
 const FRACTION_SHIFT: u32 = 52 - 23;
+/// The quiet bit of a 32-bit NaN.
+const F32_QUIET: u32 = 0x0040_0000;
 
 /// A 32-bit float as a 64-bit float. A value that is not a number keeps its sign and its
 /// payload in the top bits of the fraction, which the processor does not promise when it widens
@@ -148,14 +150,18 @@ fn widen(v: f32) -> f64 {
 }
 
 /// The 32-bit float a 64-bit float holds, the inverse of [`widen`]: a value that is not a number
-/// keeps its sign and the top bits of its fraction.
+/// keeps its sign and the top bits of its fraction. A NaN of a 64-bit field whose payload is only
+/// in the bits a 32-bit float lacks stays a NaN, the quiet one of its sign.
 fn narrow(v: f64) -> u32 {
     if !v.is_nan() {
         return (v as f32).to_bits();
     }
     let bits = v.to_bits();
     let sign = ((bits >> 63) as u32) << 31;
-    let fraction = ((bits >> FRACTION_SHIFT) as u32) & F32_FRACTION;
+    let fraction = match ((bits >> FRACTION_SHIFT) as u32) & F32_FRACTION {
+        0 => F32_QUIET,
+        fraction => fraction,
+    };
     sign | 0x7F80_0000 | fraction
 }
 
@@ -309,6 +315,14 @@ mod tests {
             let value = Value::Float(widen(f32::from_bits(bits)));
             assert_eq!(value.as_f32_bits(), Some(bits), "{bits:08X}");
         }
+    }
+
+    #[test]
+    fn a_nan_of_a_64_bit_field_stays_a_nan() {
+        let low_payload = Value::Float(f64::from_bits(0x7FF0_0000_0000_0001));
+        assert_eq!(low_payload.as_f32_bits(), Some(0x7FC0_0000));
+        let negative = Value::Float(f64::from_bits(0xFFF0_0000_0000_0001));
+        assert_eq!(negative.as_f32_bits(), Some(0xFFC0_0000));
     }
 
     #[test]

@@ -666,7 +666,7 @@ fn export_version(
         publications,
     } = baseline;
     // The derivations go to the site as they are made, by an uploader that ends with this scope.
-    let uploads = Uploads::new(site, &objects, &records);
+    let uploads = Uploads::new(site, &objects, &records, run.scratch);
     thread::scope(|scope| -> Result<Outcome, lexopt::Error> {
         let _uploader = uploads.run(scope);
         let backed = Backed {

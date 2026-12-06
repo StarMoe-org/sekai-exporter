@@ -12,6 +12,10 @@
 //!
 //! After the first failure nothing more is uploaded, and the next derivation that is put reports
 //! the failure, which stops the evaluation.
+//!
+//! In a work directory that is removed after the run, the members an upload put at the site leave
+//! the local store, so that it does not grow with every file the run makes. A later read of one
+//! reads it back from the site. The asset documents stay, since the views read them all.
 
 use std::io;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -28,6 +32,8 @@ pub(super) struct Uploads<'a> {
     site: &'a Site<'a>,
     objects: &'a Objects<'a>,
     records: &'a Records<'a>,
+    /// Whether the members of the outputs leave the local store once they are at the site.
+    evict: bool,
     queue: Mutex<Queue>,
     /// Signalled when a derivation is sent or no more will be.
     sent: Condvar,
@@ -70,16 +76,19 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<'a> Uploads<'a> {
     /// Uploads to `site` the objects that `objects` reads, and records the derivations in
-    /// `records`.
+    /// `records`. With `evict`, the members of the outputs leave the local store once they are
+    /// at the site.
     pub(super) fn new(
         site: &'a Site<'a>,
         objects: &'a Objects<'a>,
         records: &'a Records<'a>,
+        evict: bool,
     ) -> Self {
         Self {
             site,
             objects,
             records,
+            evict,
             queue: Mutex::default(),
             sent: Condvar::new(),
             uploaded: Condvar::new(),
@@ -190,13 +199,23 @@ impl<'a> Uploads<'a> {
     /// the site now holds. Returns what it stored and the derivations still unheld.
     fn upload(&self, outputs: Vec<Made>, unheld: Vec<Made>) -> Result<(Stored, Vec<Made>), String> {
         let mut named = Vec::new();
+        let mut members = Vec::new();
         for (_, derived) in &outputs {
             if let Derived::Document(key) = derived {
                 let objects = document_objects(self.objects, key);
-                named.extend(objects.map_err(|e| format!("{key}: {e}"))?);
+                let objects = objects.map_err(|e| format!("{key}: {e}"))?;
+                members.extend(objects.iter().skip(1).map(|object| object.key.clone()));
+                named.extend(objects);
             }
         }
         let stored = self.site.store(self.objects, named)?;
+        // Only a bucket keeps what leaves the local store; a local site is that store.
+        if self.evict && matches!(self.site, Site::Bucket(_)) {
+            for key in &members {
+                let removed = self.objects.local.remove(key);
+                removed.map_err(|e| format!("{key}: {e}"))?;
+            }
+        }
         let unheld = self.record_held(outputs.into_iter().chain(unheld).collect())?;
         Ok((stored, unheld))
     }

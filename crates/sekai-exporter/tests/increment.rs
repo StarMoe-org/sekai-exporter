@@ -5,8 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
 
 use sekai_pipeline::records::{Entry, Pack, RECORD_PACKS};
 use sekai_testkit::nuverse::{Bundle, Cdn};
@@ -464,6 +463,9 @@ mod gc {
 /// Updates that publish to a bucket.
 #[cfg(feature = "s3")]
 mod bucket {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
     use sekai_pipeline::records::Subject;
     use sekai_testkit::s3::{Logged, Operation};
 

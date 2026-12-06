@@ -936,7 +936,10 @@ impl Inputs for Releasing {
 }
 
 #[test]
-fn no_bundle_is_read_after_it_is_let_go_and_letting_go_changes_no_result() {
+fn letting_go_changes_no_result_and_lets_every_bundle_go_once() {
+    // Inputs that refuse reads after a bundle is let go would show a bundle let go while a
+    // segment still reads it, but these small fixtures are read before that could happen; the
+    // order of letting go is checked by `a_bundle_is_let_go_once_after_the_segment_of_its_last_unit`.
     let manifests = [
         manifest(),
         vec![

@@ -127,6 +127,7 @@ The binary holds what evaluating the clip reads. It does not hold the values the
 | A binding to a `Transform` has an attribute other than 1 to 4 or is not a curve of floats, a binding to Euler angles has a `custom_type` other than 0 to 5, a binding is a serialized-reference curve, or a binding is both an integer and an object-reference curve | Error `unsupported` |
 | A curve of integers or of object references is neither a discrete streamed curve nor a constant curve, or a discrete streamed curve is a curve of floats | Error `unsupported` |
 | An entry of `pptrCurveMapping` is not a null reference | Error `unsupported` |
+| A binding names a script of the engine's own resources, which no bundle holds | Error `unsupported` |
 | An event has an object parameter | Error `unsupported` |
 | The number of curves differs from the number the bindings take, a frame is cut short, a key names a curve that does not exist, frame times do not increase, or the dense sample array does not hold `frames` · `curves` values | Error `malformed` |
 | A frame time is not finite, other than +∞ for a last frame without keys; a coefficient, a dense sample or a constant of a curve of floats is not finite; or a number of the header is not finite | Error `malformed` |
@@ -141,7 +142,7 @@ As a member the binary has the extension `bin`.
 
 The words are the stored words and the header holds every other value that evaluation reads, so nothing is rounded or re-encoded, and the rules of §2 are those of Unity's streamed, dense and constant clips. In particular an integer keeps its bits. Besides small integers and −1 (`FFFFFFFF`), the integer curves of the game's data hold the word `7FC00000`, which as a float is not a number; as an integer it is 2143289344, and a reader takes it, like every word of an integer curve, as that integer, without treating any word apart.
 
-Continuous integration builds clips from synthetic values and checks the bytes of a binary: the layout and the padding, the order of the curves with discrete curves, the columns of the bindings and the scripts they share, an integer constant of −1 and a float constant that is not a number, each of the cases above, and that the native build and the WebAssembly build give the same bytes.
+Continuous integration builds clips from synthetic values and checks the bytes of a binary: the layout and the padding, the order of the curves with discrete curves, the columns of the bindings and the scripts they share, an integer constant of −1 and a float constant that is not a number, and each of the cases above. That the native build and the WebAssembly build give the same bytes is checked on real bundles with the WebAssembly runner (`tools/wasm-runner`); a comparison in continuous integration is planned.
 
 On real bundles, every word of every binary is compared with an independent decoding of the same clip, and every curve is evaluated from the binary at both ends of the clip, outside them, at times between and at key times, with values equal bit for bit to those of the independent decoding.
 

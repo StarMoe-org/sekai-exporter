@@ -18,6 +18,8 @@ pub use sekai_unity::{Chunk, Value};
 pub mod animation;
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(feature = "animation")]
+pub mod clip_binary;
 pub mod fields;
 #[cfg(feature = "image")]
 pub mod image;

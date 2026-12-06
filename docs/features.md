@@ -31,7 +31,7 @@ In `sekai-convert`, general to Unity content:
 | `particles` | Particle systems into particle documents |
 | `shader` | Shaders, with the state of their passes and the GLSL ES text of their programs for OpenGL ES, in the [shader program form](spec/shader-program.md) |
 
-The features `ugui`, `timeline` and `particles` are defined and do not convert anything yet. These three asset forms have no root rules, so a build without them reports nothing with `not_compiled`, as rule 4 describes. `model` reads a prefab into a [model file](spec/model.md) and a [component document](spec/component-documents.md), and `animation` decodes `AnimationClip` into [clip documents](spec/clip-documents.md). The Live2D, costume and MySekai forms contain them; neither family produces assets of its own or glTF animation yet. `audio` does not convert `AudioClip` yet. `shader` is not part of `default`: a build names it, or uses `full`.
+The features `ugui`, `timeline` and `particles` are defined and do not convert anything yet. These three asset forms have no root rules, so a build without them reports nothing with `not_compiled`, as rule 4 describes. `model` reads a prefab into a [model file](spec/model.md) and a [component document](spec/component-documents.md), and `animation` decodes `AnimationClip` into [clip documents](spec/clip-documents.md) or writes it as a [clip binary](spec/clip-binaries.md). The Live2D, costume and MySekai forms contain them, and the timelines of the music videos contain clip binaries; neither family produces assets of its own or glTF animation yet. `audio` does not convert `AudioClip` yet. `shader` is not part of `default`: a build names it, or uses `full`.
 
 In `sekai-moesekai`, specific to this game, for the default consumer:
 
@@ -41,7 +41,7 @@ In `sekai-moesekai`, specific to this game, for the default consumer:
 | `episode` | Story episodes: one table row with every asset it refers to resolved |
 | `virtual-live` | The [scripts](spec/virtual-live-script.md) and [timelines](spec/virtual-live-timeline.md) of virtual lives |
 | `costume` | Costume parts, motions and combinations for 3D viewing, in the [costume forms](spec/costume.md) |
-| `music-video` | The stages and stage decorations of the 3D music videos, in the [music video stage form](spec/music-video-stage.md) |
+| `music-video` | The data, the timelines with their clips as [clip binaries](spec/clip-binaries.md), and the stages and stage decorations of the 3D music videos, in the [music video forms](spec/music-video.md) and the [music video stage form](spec/music-video-stage.md) |
 
 `costume` produces the `costume-model` and `costume-motion` forms, and from the game data tables the `costume-role` form, one per character and unit with every part it can wear, and the `costume` form, the looks of each costume.
 

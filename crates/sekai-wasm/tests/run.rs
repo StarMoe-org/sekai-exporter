@@ -194,6 +194,8 @@ fn converters_cover_every_form() {
             "scenario-prefab",
             "costume-model",
             "costume-motion",
+            "music-video-data",
+            "music-video-timeline",
             "music-video-stage",
         ]
     );

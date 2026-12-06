@@ -162,7 +162,7 @@ The `data` member is finished bytes, a UTF-8 JSON file as described in section 2
 
 The documents hold the stored values of the objects without interpretation, so they are complete with respect to what the game reads, and an animation clip keeps every word the engine evaluates. Clip binaries, textures and the document of an object graph are those of [clip binaries](clip-binaries.md#5-correctness), of the `texture` form and of the `scenario-prefab` form, which have their own checks.
 
-The build of a bundle records, for each container entry, the objects that loading it loads: the slice of the bundle's `m_PreloadTable` that the entry's `preloadIndex` and `preloadSize` select. The walk gives that slice, except for objects of the slice that no stored field of an object of the slice refers to, which a timeline can hold: the clips of a track whose script the build does not hold, so that the track is stored without its fields, and an animation clip that only the table names. The game does not reach them either. Comparing the two sets for every timeline of a version checks the walk against the build.
+The build of a bundle records, for each container entry, the objects that loading it loads: the slice of the bundle's `m_PreloadTable` that the entry's `preloadIndex` and `preloadSize` select. The walk gives that slice, except for objects of the slice that no stored field of an object of the slice refers to, which a timeline can hold: the clips of a track whose script the build does not hold, so that the track is stored without its fields, and an animation clip that only the table names. The game does not reach them either. An object of the slice that another bundle holds brings the objects that the entry of that bundle for it lists: a timeline of the `character` part can play an animation clip of the `camera` part of its video, whose bindings name scripts of that bundle. Comparing the two sets for every timeline of a version checks the walk against the build.
 
 On real bundles, with every video of a version converted, every document and every clip binary is compared with that of an independent implementation of this specification, which works from the [object documents](object-documents.md) of the same bundles: the documents value by value and the binaries word by word.
 
@@ -172,7 +172,9 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video.rs`), objects built 
 - the document of the data: the fields in stored order without the four fields of every `MonoBehaviour`, and the outcomes of §3;
 - the document of a timeline with an animation track, its clip and the animation clip the clip names, a track and a clip of game scripts, a material with its shader, a two-dimensional texture and a three-dimensional texture: the order of the walk and of the members, the fields each class keeps, and the binary of the clip;
 - that an object of another class gives `unsupported`, that a clip which clip binaries do not hold fails the asset with its error, and that a reference to a missing object gives `missing_object`;
-- that the same timeline gives the same bytes, in the native build and in the WebAssembly build.
+- that the same timeline gives the same bytes twice.
+
+That the native build and the WebAssembly build give the same bytes is checked on real bundles with the WebAssembly runner (`tools/wasm-runner`); a comparison in continuous integration is planned.
 
 ## 6. Version
 

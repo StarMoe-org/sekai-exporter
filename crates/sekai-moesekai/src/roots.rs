@@ -145,3 +145,43 @@ fn is_stage_prefab(path: &str) -> bool {
             .is_some_and(|(bundle, prefab)| !bundle.is_empty() && prefab == *file)
     })
 }
+
+/// The script of the data of a music video.
+const MUSIC_VIDEO_DATA: &str = "Assembly-CSharp/Sekai.Core.MusicVideoData";
+/// The directory of the bundles of the data of the music videos, in container paths.
+const MUSIC_VIDEO_DATA_DIRECTORY: &str = "/live_pv/mv_data/";
+/// The directory of the bundles of the timelines of the music videos, `<id>/<part>` below it, in
+/// container paths.
+const MUSIC_VIDEO_TIMELINES: &str = "/live_pv/timeline/";
+/// The part of a music video whose timeline belongs to a form of its own.
+const EFFECT_PART: &str = "effect";
+
+/// The roots of the `music-video-data` form: the data of each music video.
+pub fn music_video_data(object: &ObjectIndex, script: Option<&str>, paths: &[String]) -> bool {
+    object.class_id == MONO_BEHAVIOUR
+        && script == Some(MUSIC_VIDEO_DATA)
+        && paths.iter().any(|path| {
+            path.to_ascii_lowercase()
+                .contains(MUSIC_VIDEO_DATA_DIRECTORY)
+        })
+}
+
+/// The roots of the `music-video-timeline` form: the timeline of each part of a music video but
+/// the effects.
+pub fn music_video_timeline(object: &ObjectIndex, script: Option<&str>, paths: &[String]) -> bool {
+    object.class_id == MONO_BEHAVIOUR
+        && script == Some(TIMELINE_ASSET)
+        && paths
+            .iter()
+            .any(|path| timeline_part(path).is_some_and(|part| part != EFFECT_PART))
+}
+
+/// The part of a music video whose bundle lists `path`, `<part>` in
+/// `…/live_pv/timeline/<id>/<part>/…`, in lower case.
+fn timeline_part(path: &str) -> Option<String> {
+    let path = path.to_ascii_lowercase();
+    let (_, below) = path.split_once(MUSIC_VIDEO_TIMELINES)?;
+    let mut segments = below.split('/');
+    let (id, part, _file) = (segments.next()?, segments.next()?, segments.next()?);
+    (!id.is_empty() && !part.is_empty()).then(|| part.to_owned())
+}

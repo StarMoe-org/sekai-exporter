@@ -172,7 +172,9 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video.rs`), objects built 
 - the document of the data: the fields in stored order without the four fields of every `MonoBehaviour`, and the outcomes of §3;
 - the document of a timeline with an animation track, its clip and the animation clip the clip names, a track and a clip of game scripts, a material with its shader, a two-dimensional texture and a three-dimensional texture: the order of the walk and of the members, the fields each class keeps, and the binary of the clip;
 - that an object of another class gives `unsupported`, that a clip which clip binaries do not hold fails the asset with its error, and that a reference to a missing object gives `missing_object`;
-- that the same timeline gives the same bytes, in the native build and in the WebAssembly build.
+- that the same timeline gives the same bytes twice.
+
+That the native build and the WebAssembly build give the same bytes is checked on real bundles with the WebAssembly runner (`tools/wasm-runner`); a comparison in continuous integration is planned.
 
 ## 6. Version
 

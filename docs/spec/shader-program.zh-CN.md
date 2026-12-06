@@ -140,7 +140,7 @@
 
 **程序。** 构建把一个通道的 OpenGL ES 程序放在 `progVertex` 中，顶点阶段与片元阶段在一起，其他图形接口的程序与它们并列。`m_PlayerSubPrograms` 是列表的列表；其中不为空的各个列表保存相同的程序，本形式读取第一个。本形式写出类型为 2、3 与 4 的程序，略去其他程序，例如 Vulkan 的程序。
 
-**程序文本。** `platforms` 列出着色器为之构建的图形接口；OpenGL ES 3 为 9。对该项的位置 `p`，`compressedBlob` 保存一个或多个段：第 `i` 段是位于 `offsets[p][i]` 的 `compressedLengths[p][i]` 个字节，为一个解压后 `decompressedLengths[p][i]` 字节的 LZ4 块。下文所有整数均为 32 位小端。第 0 段以一张表开头：条目数，然后每个条目依次为其偏移、长度与所在的段。一个程序的条目是位于其 `m_BlobIndex` 的条目：
+**程序文本。** `platforms` 列出着色器为之构建的图形接口；OpenGL ES 3 为 9。对该项的位置 `p`，`compressedBlob` 保存一个或多个段：第 `i` 段是位于 `offsets[p][i]` 的 `compressedLengths[p][i]` 个字节，为一个解压后 `decompressedLengths[p][i]` 字节的 LZ4 块。任何两段都不共用字节，LZ4 块解压后至多增长 255 倍。下文所有整数均为 32 位小端。第 0 段以一张表开头：条目数，然后每个条目依次为其偏移、长度与所在的段。一个程序的条目是位于其 `m_BlobIndex` 的条目：
 
 | 内容 | 大小 |
 |---|---|
@@ -164,13 +164,14 @@
 | 某个通道有 OpenGL ES 程序，而 `platforms` 没有列出 OpenGL ES 3 | 错误 `unsupported` |
 | 某个通道在 `progVertex` 之外有程序，在 `m_SubPrograms` 中有程序，或 `m_PlayerSubPrograms` 中有两个不同的列表 | 错误 `unsupported` |
 | 某个通道在其种类不应有名称或标签之处（见上）有名称或标签 | 错误 `unsupported` |
-| 某个 blob 条目是其他版本 | 错误 `unsupported` |
+| 某个 blob 条目是其他版本，无论版本之后是什么 | 错误 `unsupported` |
 | 某个程序文本含有回车符、在两个阶段之外有文本、某个阶段出现两次，或缺少某个阶段或其结尾 | 错误 `unsupported` |
 | `m_ShaderRequirements` 为负或超出 2^53 | 错误 `unsupported` |
 | `m_KeywordFlags` 与 `m_KeywordNames` 长度不同，或某个程序指明不存在的关键字 | 错误 `malformed` |
-| 某个段、那张表或某个条目超出保存它的字节，某个段解压后不是其应有的长度，或某个条目在内容结束之前就结束 | 错误 `malformed` |
+| 某个段、那张表或某个条目超出保存它的字节，两段共用字节，某个段声称的长度超过其存储字节的 256 倍或解压后不是其应有的长度，或某个条目在内容结束之前就结束 | 错误 `malformed` |
 | blob 条目的类型或关键字与其程序的不同，或某个文本不是 UTF-8 | 错误 `malformed` |
 | 某个子着色器或通道有重复的标签 | 错误 `malformed` |
+| `default` 的某一项或 `state` 的某个值是非有限的浮点数 | 错误 `malformed` |
 
 ## 4. 容器
 
@@ -195,7 +196,9 @@
 - blob：多个段、与那张表不在同一段的条目，以及顺序与程序不同的关键字；
 - 其他类型的程序被略去，没有 OpenGL ES 程序的通道有一个空列表；
 - §3 的各种情况；
-- 同一个着色器在原生构建与 WebAssembly 构建中给出相同的字节。
+- 同一个着色器两次给出相同的字节，估计的内存计入 blob 解压出的各段。
+
+原生构建与 WebAssembly 构建给出相同的字节，这一点在真实的资源包上用 WebAssembly 运行器（`tools/wasm-runner`）检查；持续集成中的比较尚在计划中。
 
 ## 6. 版本
 

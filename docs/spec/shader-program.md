@@ -140,7 +140,7 @@ The name and the tags of a pass with programs are those of its state; a pass tha
 
 **Programs.** The build holds the programs of a pass for OpenGL ES in `progVertex`, vertex and fragment stages together, and those for other graphics interfaces beside them. `m_PlayerSubPrograms` is a list of lists; those that are not empty hold the same programs, and the form reads the first of them. The form writes those of type 2, 3 and 4 and leaves out the others, such as the programs for Vulkan.
 
-**Program text.** `platforms` lists the graphics interfaces the shader was built for; OpenGL ES 3 is 9. For the position `p` of that entry, `compressedBlob` holds one or more segments: segment `i` is `compressedLengths[p][i]` bytes at `offsets[p][i]`, an LZ4 block of `decompressedLengths[p][i]` bytes. All integers below are 32-bit and little-endian. Segment 0 starts with a table: the number of entries, then for each entry its offset, its length and the segment that holds it. The entry of a program is the entry at its `m_BlobIndex`:
+**Program text.** `platforms` lists the graphics interfaces the shader was built for; OpenGL ES 3 is 9. For the position `p` of that entry, `compressedBlob` holds one or more segments: segment `i` is `compressedLengths[p][i]` bytes at `offsets[p][i]`, an LZ4 block of `decompressedLengths[p][i]` bytes. No two segments share bytes, and an LZ4 block grows at most 255 times. All integers below are 32-bit and little-endian. Segment 0 starts with a table: the number of entries, then for each entry its offset, its length and the segment that holds it. The entry of a program is the entry at its `m_BlobIndex`:
 
 | Content | Size |
 |---|---|
@@ -164,13 +164,14 @@ The keywords of an entry are those of `m_KeywordIndices` by name, not always in 
 | A pass has programs for OpenGL ES and `platforms` does not list OpenGL ES 3 | Error `unsupported` |
 | A pass holds programs outside `progVertex`, programs in `m_SubPrograms`, or two lists of `m_PlayerSubPrograms` that differ | Error `unsupported` |
 | A pass has a name or tags where its kind has none (above) | Error `unsupported` |
-| A blob entry has another version | Error `unsupported` |
+| A blob entry has another version, whatever follows its version | Error `unsupported` |
 | A program text holds a carriage return, text outside its two stages, a stage twice, or lacks a stage or the end of one | Error `unsupported` |
 | `m_ShaderRequirements` is negative or beyond 2^53 | Error `unsupported` |
 | `m_KeywordFlags` and `m_KeywordNames` differ in length, or a program names a keyword that does not exist | Error `malformed` |
-| A segment, the table or an entry lies outside the bytes that hold it, a segment does not decompress to its length, or an entry ends before its content | Error `malformed` |
+| A segment, the table or an entry lies outside the bytes that hold it, two segments share bytes, a segment claims a length beyond 256 times its stored bytes or does not decompress to its length, or an entry ends before its content | Error `malformed` |
 | The type or the keywords of a blob entry differ from those of its program, or a text is not UTF-8 | Error `malformed` |
 | A subshader or a pass has a tag twice | Error `malformed` |
+| An entry of `default` or a value of `state` is a float that is not finite | Error `malformed` |
 
 ## 4. Container
 
@@ -195,7 +196,9 @@ In the tests of `crates/sekai-convert` (`tests/shader.rs`), a shader built in me
 - the blob: several segments, entries in another segment than the table, and keywords in another order than the program's;
 - that programs of other types are left out and that a pass without programs for OpenGL ES has an empty list;
 - each of the cases of §3;
-- that the same shader gives the same bytes, in the native build and in the WebAssembly build.
+- that the same shader gives the same bytes twice, and that the estimated memory counts the segments the blob decompresses to.
+
+That the native build and the WebAssembly build give the same bytes is checked on real bundles with the WebAssembly runner (`tools/wasm-runner`); a comparison in continuous integration is planned.
 
 ## 6. Version
 

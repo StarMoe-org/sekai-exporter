@@ -564,6 +564,29 @@ fn a_shader_is_its_properties_keywords_passes_and_stage_texts() {
 }
 
 #[test]
+fn the_cost_counts_the_segments_the_blob_decompresses_to() {
+    let mut shader = sample();
+    let light = ShaderProgram
+        .cost(
+            root(),
+            &index(48),
+            &Bundle {
+                shader: shader.clone(),
+            },
+        )
+        .memory;
+    set(
+        &mut shader,
+        &["decompressedLengths", "1", "1"],
+        uint(1 << 30),
+    );
+    let claimed = ShaderProgram
+        .cost(root(), &index(48), &Bundle { shader })
+        .memory;
+    assert!(claimed >= light + (1 << 30) - 4096, "{light} {claimed}");
+}
+
+#[test]
 fn the_same_shader_gives_the_same_bytes() {
     assert_eq!(convert(sample()).unwrap(), convert(sample()).unwrap());
 }
@@ -690,6 +713,16 @@ fn the_cases_the_form_does_not_hold_are_unsupported() {
     unsupported(
         shader_with(&sample_blob(other_version)),
         "a blob entry of version 202012091",
+    );
+    // Another version has its own layout, which is not read: here only the version and the type.
+    let mut other_layout = sample_entries();
+    other_layout[0] = [202_308_010_i32, 4]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    unsupported(
+        shader_with(&sample_blob(other_layout)),
+        "a blob entry of version 202308010",
     );
     unsupported(
         program_text_case(
@@ -849,6 +882,14 @@ fn inconsistent_shaders_are_malformed() {
         uint(u64::from(u32::MAX)),
     );
     malformed(shader, "claims to decompress to");
+    // Two segments that share bytes could make one block decompress many times.
+    let mut shader = shader_with(&good);
+    set(
+        &mut shader,
+        &["offsets", "1", "1"],
+        uint(good.offsets[0] + 1),
+    );
+    malformed(shader, "two segments overlap");
     let mut shader = shader_with(&good);
     set(
         &mut shader,

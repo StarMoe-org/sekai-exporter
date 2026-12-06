@@ -4,13 +4,15 @@
 //! `docs/spec/shader-program.md`: the properties, keywords and passes of a shader with the state
 //! of every pass and the GLSL ES text of every program, as one JSON document.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sekai_unity::Value;
 
 use crate::fields::string;
 use crate::roots;
-use crate::{Asset, Content, Context, ConvertError, Converter, Member, ObjectId, ObjectIndex};
+use crate::{
+    Asset, Content, Context, ConvertError, Converter, Cost, Member, ObjectId, ObjectIndex,
+};
 
 /// The entry of `platforms` for OpenGL ES 3.
 const GLES3_PLATFORM: u64 = 9;
@@ -78,6 +80,36 @@ impl Converter for ShaderProgram {
             }],
         }))
     }
+
+    /// The default estimate, with the segments of OpenGL ES 3 the blob decompresses to.
+    fn cost(&self, root: ObjectId, object: &ObjectIndex, cx: &dyn Context) -> Cost {
+        let base = Cost::light(u64::from(object.size));
+        let segments = cx
+            .object(root)
+            .ok()
+            .and_then(|object| decompressed_size(&object.fields))
+            .unwrap_or(0);
+        Cost {
+            memory: base.memory.saturating_add(segments),
+            ..base
+        }
+    }
+}
+
+/// The sum of the sizes the segments of OpenGL ES 3 of `shader` claim to decompress to.
+fn decompressed_size(shader: &Value) -> Option<u64> {
+    let position = shader
+        .get("platforms")?
+        .as_array()?
+        .iter()
+        .position(|platform| platform.as_u64() == Some(GLES3_PLATFORM))?;
+    shader
+        .get("decompressedLengths")?
+        .as_array()?
+        .get(position)?
+        .as_array()?
+        .iter()
+        .try_fold(0u64, |sum, size| sum.checked_add(size.as_u64()?))
 }
 
 /// The document of the shader whose fields are `shader`.
@@ -322,15 +354,14 @@ impl Writer<'_> {
         at: &str,
     ) -> Result<(), ConvertError> {
         let index = integer(program, "m_BlobIndex")?;
-        let entry = self
-            .blob()?
-            .entry(index)
-            .map_err(|message| self.malformed(format!("{at}: blob entry {index}: {message}")))?;
-        if entry.version != BLOB_VERSION {
-            return Err(
-                self.unsupported(format!("{at}: a blob entry of version {}", entry.version))
-            );
-        }
+        let entry = self.blob()?.entry(index).map_err(|error| match error {
+            EntryError::Version(version) => {
+                self.unsupported(format!("{at}: a blob entry of version {version}"))
+            }
+            EntryError::Malformed(message) => {
+                self.malformed(format!("{at}: blob entry {index}: {message}"))
+            }
+        })?;
         if i64::from(entry.kind) != kind {
             return Err(self.malformed(format!(
                 "{at}: a blob entry of type {} for a program of type {kind}",
@@ -438,7 +469,7 @@ impl Writer<'_> {
 
     /// Writes `m_Tags`, a map from tag name to value, as an object in stored order.
     fn tags(&self, out: &mut String, record: &Value, at: &str) -> Result<(), ConvertError> {
-        let mut seen: Vec<&str> = Vec::new();
+        let mut seen = HashSet::new();
         out.push('{');
         for (i, (key, value)) in tag_pairs(record)?.iter().enumerate() {
             let key = key
@@ -447,10 +478,9 @@ impl Writer<'_> {
             let value = value
                 .as_str()
                 .ok_or_else(|| malformed("a tag value is not a string"))?;
-            if seen.contains(&key) {
+            if !seen.insert(key) {
                 return Err(self.malformed(format!("{at}: the tag {key} twice")));
             }
-            seen.push(key);
             if i > 0 {
                 out.push(',');
             }
@@ -565,7 +595,6 @@ struct Blob {
 
 /// A program as its blob entry holds it.
 struct Entry {
-    version: i32,
     kind: i32,
     keywords: Vec<String>,
     code: String,
@@ -585,6 +614,20 @@ impl Blob {
         {
             return Err("the segment tables differ in length".into());
         }
+        // Each segment has bytes of its own, so the segments together decompress to at most
+        // LZ4_GROWTH times the blob.
+        let mut spans: Vec<(usize, usize)> = offsets
+            .iter()
+            .copied()
+            .zip(compressed.iter().copied())
+            .collect();
+        spans.sort_unstable();
+        if spans
+            .windows(2)
+            .any(|pair| pair[0].0.saturating_add(pair[0].1) > pair[1].0)
+        {
+            return Err("two segments overlap".into());
+        }
         let segments = offsets
             .iter()
             .zip(compressed)
@@ -600,7 +643,10 @@ impl Blob {
                         "a segment of {stored} bytes claims to decompress to {size}"
                     ));
                 }
-                let mut out = vec![0; size];
+                let mut out = Vec::new();
+                out.try_reserve_exact(size)
+                    .map_err(|_| format!("no memory for a segment of {size} bytes"))?;
+                out.resize(size, 0);
                 let written = lz4_flex::block::decompress_into(block, &mut out)
                     .map_err(|e| format!("a segment does not decompress: {e}"))?;
                 if written != size {
@@ -629,13 +675,14 @@ impl Blob {
         Ok(Self { segments, entries })
     }
 
-    /// Entry `index`, read.
-    fn entry(&self, index: i64) -> Result<Entry, &'static str> {
+    /// Entry `index`, read when it is of [`BLOB_VERSION`].
+    fn entry(&self, index: i64) -> Result<Entry, EntryError> {
+        use EntryError::Malformed;
         let [offset, length, segment] = usize::try_from(index)
             .ok()
             .and_then(|index| self.entries.get(index))
             .copied()
-            .ok_or("no such entry")?;
+            .ok_or(Malformed("no such entry"))?;
         let data = usize::try_from(segment)
             .ok()
             .and_then(|segment| self.segments.get(segment))
@@ -644,24 +691,35 @@ impl Blob {
                 let end = offset.checked_add(usize::try_from(length).ok()?)?;
                 segment.get(offset..end)
             })
-            .ok_or("outside its segment")?;
+            .ok_or(Malformed("outside its segment"))?;
         let mut reader = Reader { data, at: 0 };
-        let version = reader.int().ok_or("cut short")?;
-        let kind = reader.int().ok_or("cut short")?;
+        let version = reader.int().ok_or(Malformed("cut short"))?;
+        // The layout of the rest belongs to the version.
+        if version != BLOB_VERSION {
+            return Err(EntryError::Version(version));
+        }
+        let kind = reader.int().ok_or(Malformed("cut short"))?;
         reader.at += 16;
-        let count = reader.int().ok_or("cut short")?;
+        let count = reader.int().ok_or(Malformed("cut short"))?;
         let mut keywords = Vec::new();
         for _ in 0..count.max(0) {
-            keywords.push(reader.text()?);
+            keywords.push(reader.text().map_err(Malformed)?);
         }
-        let code = reader.text()?;
+        let code = reader.text().map_err(Malformed)?;
         Ok(Entry {
-            version,
             kind,
             keywords,
             code,
         })
     }
+}
+
+/// Why a blob entry could not be read.
+enum EntryError {
+    /// The entry is of another version, whose layout this form does not know.
+    Version(i32),
+    /// The entry does not hold what its version says.
+    Malformed(&'static str),
 }
 
 /// Reads the integers and texts of a blob entry.

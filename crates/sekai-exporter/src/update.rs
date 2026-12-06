@@ -882,11 +882,13 @@ impl Opened {
             }
         };
         let entries = in_opening_order(&all, evaluating.entries());
+        // A manifest without dependencies has every bundle opened before any is let go.
+        let discard = run.scratch && self.listed;
         let evaluated = fetch_and_evaluate(
             &fetcher,
             &entries,
             self.concurrency,
-            run.scratch,
+            discard,
             evaluating,
             &stream,
         );

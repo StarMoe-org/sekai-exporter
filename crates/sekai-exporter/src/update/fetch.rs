@@ -60,6 +60,8 @@ pub(super) struct Arriving<'s> {
 struct Pace {
     /// The position of each bundle in the order of fetching, by name.
     positions: HashMap<String, usize>,
+    /// The declared size of each bundle, by position.
+    sizes: Vec<u64>,
     /// How many declared bytes of bundles fetching takes beyond the furthest bundle the
     /// evaluation opened.
     ahead: u64,
@@ -83,12 +85,15 @@ struct Arrivals {
     ahead: BTreeMap<usize, u64>,
     /// The sum of `ahead`.
     ahead_bytes: u64,
-    /// Whether the evaluation has ended, and if so whether it failed.
+    /// Whether the evaluation has ended, and if so whether it succeeded.
     evaluated: Option<bool>,
+    /// Whether fetching stopped because one of its jobs panicked.
+    stopped: bool,
 }
 
-/// Why a bundle was not fetched: the evaluation failed before fetching came to it.
-const ABANDONED: &str = "not fetched: the evaluation failed";
+/// Why a bundle was not fetched: the evaluation failed, or fetching stopped, before fetching came
+/// to it.
+const ABANDONED: &str = "not fetched: the evaluation or fetching failed";
 
 impl<'s> Arriving<'s> {
     pub(super) fn new(inputs: &'s LocalStore) -> Self {
@@ -110,8 +115,13 @@ impl<'s> Arriving<'s> {
             .enumerate()
             .map(|(position, entry)| (entry.name.clone(), position))
             .collect();
+        let sizes = entries.iter().map(|entry| entry.size).collect();
         Self {
-            pace: Some(Pace { positions, ahead }),
+            pace: Some(Pace {
+                positions,
+                sizes,
+                ahead,
+            }),
             ..Self::new(inputs)
         }
     }
@@ -120,19 +130,24 @@ impl<'s> Arriving<'s> {
         self.arrivals.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits until fetching may take the bundle at `position`, whose declared size is `size`.
-    /// Fails once the evaluation has failed, which leaves the bundle unfetched.
-    fn admit(&self, position: usize, size: u64) -> Result<(), String> {
+    /// Waits until fetching may take the bundle at `position`. Fails once the evaluation has
+    /// failed or fetching stopped, which leaves the bundle unfetched.
+    fn admit(&self, position: usize) -> Result<(), String> {
         let Some(pace) = &self.pace else {
             return Ok(());
         };
+        let size = pace.sizes[position];
         let behind = |arrivals: &Arrivals| arrivals.opened.is_some_and(|opened| position <= opened);
         let mut arrivals = self.wait_until(|arrivals| {
             arrivals.evaluated.is_some()
+                || arrivals.stopped
                 || behind(arrivals)
                 || arrivals.ahead.is_empty()
                 || arrivals.ahead_bytes.saturating_add(size) <= pace.ahead
         });
+        if arrivals.stopped {
+            return Err(ABANDONED.to_owned());
+        }
         match arrivals.evaluated {
             Some(false) => Err(ABANDONED.to_owned()),
             Some(true) => Ok(()),
@@ -152,14 +167,15 @@ impl<'s> Arriving<'s> {
     fn arrive(&self, name: &str, fetched: Result<Key, String>) -> bool {
         let mut arrivals = self.lock();
         if let (Some(_), Ok(key)) = (&self.pace, &fetched) {
-            if !self.inputs.contains(key) {
-                return false;
-            }
-            if arrivals.evaluated.is_none() {
-                *arrivals.holders.entry(key.clone()).or_default() += 1;
-            } else if !arrivals.holders.contains_key(key) {
+            if arrivals.evaluated.is_some() || arrivals.stopped {
                 // Nothing opens a bundle after the evaluation.
-                self.discard(name, key);
+                if !arrivals.holders.contains_key(key) {
+                    self.discard(name, key);
+                }
+            } else if !self.inputs.contains(key) {
+                return false;
+            } else {
+                *arrivals.holders.entry(key.clone()).or_default() += 1;
             }
         }
         arrivals.fetched.insert(name.to_owned(), fetched);
@@ -181,11 +197,13 @@ impl<'s> Arriving<'s> {
         Evaluation(self)
     }
 
-    /// Removes the bytes of the bundle `name` from the input store.
+    /// Removes the bytes of the bundle `name` from the input store, and closes the handle the
+    /// sources keep open for them, which would keep their space.
     fn discard(&self, name: &str, key: &Key) {
         if let Err(e) = self.inputs.remove(key) {
             eprintln!("{name}: the input store keeps it: {e}");
         }
+        FileSource::close(&self.inputs.path(key));
     }
 
     /// Marks the end of fetching when dropped, however fetching ends.
@@ -218,6 +236,69 @@ impl Drop for Ending<'_, '_> {
     fn drop(&mut self) {
         self.0.lock().ended = true;
         self.0.changed.notify_all();
+    }
+}
+
+/// Fetching of the bundles of a run: when it may take each bundle, what it takes, and that one
+/// of its jobs panicked.
+trait Taking: Sync {
+    /// Waits until fetching may take the bundle at `position`; fails when it is not to be taken.
+    fn admit(&self, position: usize) -> Result<(), String>;
+
+    /// Takes the bundle `name` as fetched; false when it has to be fetched again.
+    fn arrived(&self, name: &str, fetched: &Result<Fetched, String>) -> bool;
+
+    /// Tells that a job of fetching panicked.
+    fn stop(&self);
+}
+
+/// Fetching that takes every bundle as it comes, and tells no one.
+struct Unpaced;
+
+impl Taking for Unpaced {
+    fn admit(&self, _position: usize) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn arrived(&self, _name: &str, _fetched: &Result<Fetched, String>) -> bool {
+        true
+    }
+
+    fn stop(&self) {}
+}
+
+impl Taking for Arriving<'_> {
+    fn admit(&self, position: usize) -> Result<(), String> {
+        Arriving::admit(self, position)
+    }
+
+    fn arrived(&self, name: &str, fetched: &Result<Fetched, String>) -> bool {
+        self.arrive(name, fetched.clone().map(|(key, _)| key))
+    }
+
+    /// With pacing, the other jobs would wait for an evaluation that waits for the bundle of the
+    /// job that panicked: fetching takes no more bundles, and opening one that has not arrived
+    /// fails, so that the panic reaches the run.
+    fn stop(&self) {
+        if self.pace.is_none() {
+            return;
+        }
+        let mut arrivals = self.lock();
+        arrivals.stopped = true;
+        arrivals.ended = true;
+        drop(arrivals);
+        self.changed.notify_all();
+    }
+}
+
+/// Tells `taking` that a job of fetching panicked, when dropped while it panics.
+struct StopOnPanic<'a>(&'a dyn Taking);
+
+impl Drop for StopOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.stop();
+        }
     }
 }
 
@@ -365,11 +446,7 @@ impl Fetcher<'_> {
         concurrency: usize,
         arriving: &Arriving<'_>,
     ) -> Result<usize, String> {
-        let admit = |i: usize| arriving.admit(i, entries[i].size);
-        let arrived = |name: &str, fetched: &Result<Fetched, String>| {
-            arriving.arrive(name, fetched.clone().map(|(key, _)| key))
-        };
-        let results = self.fetch_each(entries, concurrency, &admit, &arrived)?;
+        let results = self.fetch_each(entries, concurrency, arriving)?;
         let mut new = 0;
         let mut failed = 0;
         let mut abandoned = 0;
@@ -403,33 +480,33 @@ impl Fetcher<'_> {
         entries: &[BundleEntry],
         concurrency: usize,
     ) -> Result<HashMap<String, Key>, String> {
-        let results = self.fetch_each(entries, concurrency, &|_| Ok(()), &|_, _| true)?;
+        let results = self.fetch_each(entries, concurrency, &Unpaced)?;
         let fetched = entries.iter().zip(results);
         let keys = fetched.filter_map(|(entry, result)| Some((entry.name.clone(), result.ok()?.0)));
         Ok(keys.collect())
     }
 
     /// Fetches `entries` into the input store in their order, `concurrency` at a time, each once
-    /// `admit` lets it, and tells `arrived` of each as it arrives. A bundle that `arrived` does not
-    /// take, because its bytes left the input store in the meantime, is fetched again. The bundles
-    /// this run places are recorded in the catalog in batches. Returns what became of each entry;
-    /// only a failure of the catalog fails the call.
+    /// `taking` admits it, and tells `taking` of each as it arrives. A bundle that `taking` does
+    /// not take, because its bytes left the input store in the meantime, is fetched again. The
+    /// bundles this run places are recorded in the catalog in batches. Returns what became of
+    /// each entry; only a failure of the catalog fails the call.
     fn fetch_each(
         &self,
         entries: &[BundleEntry],
         concurrency: usize,
-        admit: &(dyn Fn(usize) -> Result<(), String> + Sync),
-        arrived: &(dyn Fn(&str, &Result<Fetched, String>) -> bool + Sync),
+        taking: &dyn Taking,
     ) -> Result<Vec<Result<Fetched, String>>, String> {
         let rows = Mutex::new(Vec::new());
         let results = parallel(entries.len(), concurrency, |i| {
+            let _stop = StopOnPanic(taking);
             let entry = &entries[i];
-            if let Err(e) = admit(i) {
+            if let Err(e) = taking.admit(i) {
                 return Ok(Err(e));
             }
             let fetched = loop {
                 let fetched = self.fetch(entry);
-                if arrived(&entry.name, &fetched) {
+                if taking.arrived(&entry.name, &fetched) {
                     break fetched;
                 }
                 self.forget(&entry.name);
@@ -963,16 +1040,8 @@ mod tests {
     #[test]
     fn fetching_runs_ahead_of_the_evaluation_by_its_budget_and_takes_what_it_opens() {
         let work = Work::new("pace");
-        let names: Vec<String> = (0..12).map(|i| format!("b{i:02}")).collect();
-        let source = Bundles {
-            bytes: names
-                .iter()
-                .map(|name| (name.clone(), format!("UnityFS\0{name}").into_bytes()))
-                .collect(),
-            ..Bundles::default()
-        };
         // Each bundle declares 10 bytes, and fetching takes 15 beyond the evaluation: one bundle.
-        let entries: Vec<BundleEntry> = names.iter().map(|name| sized(name, 10)).collect();
+        let (names, entries, source) = twelve();
         let most = AtomicUsize::new(0);
         let watched = Watched {
             source: &source,
@@ -1033,17 +1102,109 @@ mod tests {
         work.remove();
     }
 
+    /// Twelve bundles of 10 declared bytes each, from `b00` to `b11`, and a source of them.
+    fn twelve() -> (Vec<String>, Vec<BundleEntry>, Bundles) {
+        let names: Vec<String> = (0..12).map(|i| format!("b{i:02}")).collect();
+        let source = Bundles {
+            bytes: names
+                .iter()
+                .map(|name| (name.clone(), format!("UnityFS\0{name}").into_bytes()))
+                .collect(),
+            ..Bundles::default()
+        };
+        let entries = names.iter().map(|name| sized(name, 10)).collect();
+        (names, entries, source)
+    }
+
     #[test]
-    fn nothing_more_is_fetched_once_the_evaluation_failed() {
+    fn nothing_more_is_fetched_once_the_evaluation_panicked() {
         let work = Work::new("abandoned");
-        let source = Bundles::default();
-        let entries = [sized("a", 1), sized("b", 1)];
+        let (_, entries, source) = twelve();
         work.with_fetcher(&source, |fetcher| {
-            let arriving = Arriving::discarding(&work.inputs, &entries, u64::MAX);
-            arriving.evaluated(false);
-            assert_eq!(fetcher.fetch_all(&entries, 2, &arriving).unwrap(), 2);
+            let arriving = Arriving::discarding(&work.inputs, &entries, 15);
+            thread::scope(|scope| {
+                let fetching = scope.spawn(|| {
+                    let _ending = arriving.ending();
+                    fetcher.fetch_all(&entries, 3, &arriving)
+                });
+                let evaluating = scope.spawn(|| {
+                    let _evaluation = arriving.evaluation();
+                    arriving.open("b00").unwrap();
+                    panic!("the evaluation fails");
+                });
+                assert!(evaluating.join().is_err());
+                // b00 was opened, and at most b01 was fetched ahead of it.
+                let failed = fetching.join().unwrap().unwrap();
+                assert!(failed >= 10, "{failed}");
+            });
         });
-        assert!(source.fetched.into_inner().unwrap().is_empty());
+        assert!(source.fetched.into_inner().unwrap().len() <= 2);
+        work.remove();
+    }
+
+    /// A source of `bundles` that panics when it fetches `fatal`.
+    struct Panicking<'a> {
+        bundles: &'a Bundles,
+        fatal: &'a str,
+    }
+
+    impl Source for Panicking<'_> {
+        fn identity(
+            &self,
+            previous: Option<&VersionIdentity>,
+        ) -> Result<VersionIdentity, cdn::SourceError> {
+            self.bundles.identity(previous)
+        }
+
+        fn manifest(
+            &self,
+            identity: &VersionIdentity,
+        ) -> Result<Vec<BundleEntry>, cdn::SourceError> {
+            self.bundles.manifest(identity)
+        }
+
+        fn fetch(
+            &self,
+            identity: &VersionIdentity,
+            entry: &BundleEntry,
+            sink: &mut dyn Sink,
+        ) -> Result<u64, cdn::SourceError> {
+            assert_ne!(entry.name, self.fatal, "the source fails");
+            self.bundles.fetch(identity, entry, sink)
+        }
+    }
+
+    #[test]
+    fn a_fetch_that_panics_stops_fetching_and_fails_the_bundles_not_yet_fetched() {
+        let work = Work::new("stopped");
+        let (names, entries, bundles) = twelve();
+        let source = Panicking {
+            bundles: &bundles,
+            fatal: "b01",
+        };
+        work.with_fetcher(&source, |fetcher| {
+            let arriving = Arriving::discarding(&work.inputs, &entries, 15);
+            thread::scope(|scope| {
+                let fetching = scope.spawn(|| {
+                    let _ending = arriving.ending();
+                    fetcher.fetch_all(&entries, 3, &arriving)
+                });
+                let opened: Vec<bool> = names
+                    .iter()
+                    .map(|name| {
+                        let opened = arriving.open(name).is_ok();
+                        arriving.release(name);
+                        opened
+                    })
+                    .collect();
+                arriving.evaluated(true);
+                assert!(fetching.join().is_err(), "the panic reaches the run");
+                // b00 may or may not have arrived before b01 failed.
+                assert!(!opened[1]);
+            });
+        });
+        // Fetching took no more than the budget allows beyond b01.
+        assert!(bundles.fetched.into_inner().unwrap().len() <= 4);
         work.remove();
     }
 

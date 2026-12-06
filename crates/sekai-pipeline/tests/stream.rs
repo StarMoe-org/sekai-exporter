@@ -801,6 +801,63 @@ fn a_dependency_is_opened_once_and_kept_until_its_last_unit() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// The fixture bundles, noting in order when each is opened and let go.
+#[derive(Default)]
+struct Noted(Mutex<Vec<String>>);
+
+impl Inputs for Noted {
+    fn open(&self, name: &str) -> io::Result<BundleInput> {
+        self.0.lock().unwrap().push(format!("open {name}"));
+        Ok(input(name))
+    }
+
+    fn release(&self, name: &str) {
+        self.0.lock().unwrap().push(format!("release {name}"));
+    }
+}
+
+#[test]
+fn a_bundle_is_let_go_once_after_the_segment_of_its_last_unit() {
+    let inputs = Noted::default();
+    let root = scratch("released");
+    let run = Run {
+        manifest: vec![
+            entry("fixture_data", &["fixture_scene"]),
+            entry("fixture_scene", &[]),
+        ],
+        segment: Segment {
+            units: 1,
+            bytes: u64::MAX,
+        },
+        inputs: &inputs,
+        ..Run::default()
+    };
+    let mut done = 0;
+    let streamed = streamed_in_segments(&root, &run, &mut || {
+        inputs
+            .0
+            .lock()
+            .unwrap()
+            .push(format!("segment {done} done"));
+        done += 1;
+        Ok(())
+    });
+    assert!(streamed.errors.is_empty(), "{:?}", streamed.errors);
+    // fixture_data is in the window of the first unit only, and fixture_scene in both windows.
+    assert_eq!(
+        *inputs.0.lock().unwrap(),
+        [
+            "open fixture_data",
+            "open fixture_scene",
+            "release fixture_data",
+            "segment 0 done",
+            "release fixture_scene",
+            "segment 1 done",
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_reference_outside_the_dependencies_fails_the_asset_with_its_name() {
     let root = scratch("outside");

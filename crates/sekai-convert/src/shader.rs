@@ -38,6 +38,10 @@ const OTHER_STAGES: &[&str] = &[
 const NO_PROPERTY: &str = "<noninit>";
 /// The largest integer a JSON reader holds exactly.
 const EXACT_INTEGER: u64 = 1 << 53;
+/// How many times its size an LZ4 block can decompress to, at most, with room for the end of a
+/// block: a byte of a match length adds at most 255 bytes of output.
+const LZ4_GROWTH: usize = 256;
+const LZ4_SLACK: usize = 64;
 
 /// A shader with its properties, keywords, passes and the texts of its programs for OpenGL ES.
 #[derive(Debug, Clone, Copy, Default)]
@@ -590,6 +594,12 @@ impl Blob {
                     .checked_add(stored)
                     .and_then(|end| bytes.get(offset..end))
                     .ok_or("a segment runs past the blob")?;
+                // An LZ4 block cannot grow more than 255 times, so a larger size is not allocated.
+                if size > stored.saturating_mul(LZ4_GROWTH).saturating_add(LZ4_SLACK) {
+                    return Err(format!(
+                        "a segment of {stored} bytes claims to decompress to {size}"
+                    ));
+                }
                 let mut out = vec![0; size];
                 let written = lz4_flex::block::decompress_into(block, &mut out)
                     .map_err(|e| format!("a segment does not decompress: {e}"))?;

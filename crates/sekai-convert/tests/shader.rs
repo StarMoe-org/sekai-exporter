@@ -841,6 +841,14 @@ fn inconsistent_shaders_are_malformed() {
         uint(good.decompressed[0] + 4),
     );
     malformed(shader, "a segment decompresses to");
+    // A size no LZ4 block reaches is refused before it is allocated.
+    let mut shader = shader_with(&good);
+    set(
+        &mut shader,
+        &["decompressedLengths", "1", "0"],
+        uint(u64::from(u32::MAX)),
+    );
+    malformed(shader, "claims to decompress to");
     let mut shader = shader_with(&good);
     set(
         &mut shader,

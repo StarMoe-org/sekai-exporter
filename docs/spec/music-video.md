@@ -6,7 +6,7 @@ The game's 3D music videos: for each video, the data that says who performs it a
 
 ## 1. Runtime
 
-Moesekai's music video player, which plays the 3D music video of a song in a browser as the game does. For a video it reads the data, loads the models of the performers (the [costume models](costume.md)) and the shaders of their materials (the [shader programs](shader-program.md)), and plays the timelines against the audio of the song: at each frame it evaluates every track at the playback position and applies the curves of the animation clips as the engine does.
+Moesekai's music video player, which plays the 3D music video of a song in a browser as the game does. For a video it reads the data, loads the models of the performers (the [costume models](costume.md)) and of the stage and its decorations (the [music video stages](music-video-stage.md)) and the shaders of their materials (the [shader programs](shader-program.md)), and plays the timelines against the audio of the song: at each frame it evaluates every track at the playback position and applies the curves of the animation clips as the engine does.
 
 The game keeps a video in several bundles and loads each by name (`Sekai.AssetBundleNames`). The data of video `id` is the asset `data` of the bundle `live_pv/mv_data/<id>`, and each of its timelines is the asset `timeline` of a bundle `live_pv/timeline/<id>/<part>`. The parts are `character`, `camera`, `light`, `stage`, `effect` and `penlight`, and a cut-in, a video the game shows during another, also has `cutin`. The ID is written with four digits, and with six for a cut-in; the main video of a song has the ID of the song. A video without a bundle for a part plays that part of video `0001`.
 

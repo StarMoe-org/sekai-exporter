@@ -78,6 +78,15 @@ impl Value {
         }
     }
 
+    /// The bits of a stored 32-bit float, as the file stores them. A value that is not a number
+    /// keeps its payload, as [`widen`] keeps it in the [`Float`](Value::Float).
+    pub fn as_f32_bits(&self) -> Option<u32> {
+        match *self {
+            Self::Float(v) => Some(narrow(v)),
+            _ => None,
+        }
+    }
+
     /// A string.
     pub fn as_str(&self) -> Option<&str> {
         match self {
@@ -118,6 +127,36 @@ impl Value {
             _ => None,
         }
     }
+}
+
+/// The bits of the fraction of a 32-bit float, and how far they move to be the top bits of the
+/// fraction of a 64-bit float.
+const F32_FRACTION: u32 = 0x007F_FFFF;
+const FRACTION_SHIFT: u32 = 52 - 23;
+
+/// A 32-bit float as a 64-bit float. A value that is not a number keeps its sign and its
+/// payload in the top bits of the fraction, which the processor does not promise when it widens
+/// a signalling NaN, so that [`Value::as_f32_bits`] gives back the stored bits.
+fn widen(v: f32) -> f64 {
+    if !v.is_nan() {
+        return v.into();
+    }
+    let bits = v.to_bits();
+    let sign = u64::from(bits >> 31) << 63;
+    let fraction = u64::from(bits & F32_FRACTION) << FRACTION_SHIFT;
+    f64::from_bits(sign | 0x7FF0_0000_0000_0000 | fraction)
+}
+
+/// The 32-bit float a 64-bit float holds, the inverse of [`widen`]: a value that is not a number
+/// keeps its sign and the top bits of its fraction.
+fn narrow(v: f64) -> u32 {
+    if !v.is_nan() {
+        return (v as f32).to_bits();
+    }
+    let bits = v.to_bits();
+    let sign = ((bits >> 63) as u32) << 31;
+    let fraction = ((bits >> FRACTION_SHIFT) as u32) & F32_FRACTION;
+    sign | 0x7F80_0000 | fraction
 }
 
 /// Reads an object into a value tree. The root is a [`Value::Struct`].
@@ -213,7 +252,7 @@ impl Visitor for Builder {
             Scalar::U32(v) => Value::UInt(v.into()),
             Scalar::I64(v) => Value::Int(v),
             Scalar::U64(v) => Value::UInt(v),
-            Scalar::F32(v) => Value::Float(v.into()),
+            Scalar::F32(v) => Value::Float(widen(v)),
             Scalar::F64(v) => Value::Float(v),
         };
         self.push(field.name, value)
@@ -247,5 +286,35 @@ impl Visitor for Builder {
 
     fn pptr(&mut self, field: &Field<'_>, file_id: i32, path_id: i64) -> Result<()> {
         self.push(field.name, Value::PPtr(PPtr { file_id, path_id }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Value, widen};
+
+    #[test]
+    fn a_32_bit_float_keeps_its_bits() {
+        // A signalling NaN, a quiet one with a payload, the quiet NaN and ordinary values.
+        for bits in [
+            0xFFBF_FFFF_u32,
+            0x7F80_0001,
+            0x7FC0_0000,
+            0xFFFF_FFFF,
+            0x3F80_0000,
+            0x8000_0000,
+            0x7F80_0000,
+            0x0000_0001,
+        ] {
+            let value = Value::Float(widen(f32::from_bits(bits)));
+            assert_eq!(value.as_f32_bits(), Some(bits), "{bits:08X}");
+        }
+    }
+
+    #[test]
+    fn a_number_widens_as_before() {
+        for v in [0.1_f32, -3.4028235e38, 1.0e-45, f32::INFINITY] {
+            assert_eq!(widen(v), f64::from(v));
+        }
     }
 }

@@ -92,6 +92,17 @@ fn live2d() -> Vec<Box<dyn Converter>> {
     ]
 }
 
+#[cfg(feature = "shader")]
+fn shader() -> Vec<Box<dyn Converter>> {
+    vec![Box::new(sekai_convert::shader::ShaderProgram)]
+}
+
+#[cfg(not(feature = "shader"))]
+fn shader() -> Vec<Box<dyn Converter>> {
+    use sekai_convert::roots::{Absent, shader_program};
+    vec![Absent::boxed("shader-program", shader_program)]
+}
+
 #[cfg(feature = "mysekai")]
 fn mysekai_objects() -> Vec<Box<dyn Converter>> {
     vec![
@@ -210,6 +221,7 @@ pub(crate) fn converters(hca_key: Option<u64>) -> Vec<Box<dyn Converter>> {
         video(),
         text(),
         live2d(),
+        shader(),
         mysekai_objects(),
         scenario(),
         virtual_live(),

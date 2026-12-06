@@ -30,7 +30,7 @@
 | `timeline` | Timeline 资产，转换为时间轴文档 |
 | `particles` | 粒子系统，转换为粒子文档 |
 
-`ugui`、`timeline` 与 `particles` 这几个 feature 已定义，目前尚不转换任何内容。这三种资产形式没有根规则，因此不含它们的构建不会以 `not_compiled` 报告任何内容，如规则 4 所述。`model` 把预制体读成[模型文件](spec/model.zh-CN.md)与[组件文档](spec/component-documents.zh-CN.md)，`animation` 把 `AnimationClip` 解码为[剪辑文档](spec/clip-documents.zh-CN.md)。Live2D、服装与 MySekai 形式包含它们；这两个转换器族目前都不单独产出资产，也不产出 glTF 动画。`audio` 目前尚不转换 `AudioClip`。
+`ugui`、`timeline` 与 `particles` 这几个 feature 已定义，目前尚不转换任何内容。这三种资产形式没有根规则，因此不含它们的构建不会以 `not_compiled` 报告任何内容，如规则 4 所述。`model` 把预制体读成[模型文件](spec/model.zh-CN.md)与[组件文档](spec/component-documents.zh-CN.md)，`animation` 把 `AnimationClip` 解码为[剪辑文档](spec/clip-documents.zh-CN.md)，或写成 [Clip 二进制](spec/clip-binaries.zh-CN.md)。Live2D、服装与 MySekai 形式包含它们，音乐视频的时间轴包含 Clip 二进制；这两个转换器族目前都不单独产出资产，也不产出 glTF 动画。`audio` 目前尚不转换 `AudioClip`。
 
 `sekai-moesekai` 中本游戏专有、服务于默认使用者的转换器族：
 

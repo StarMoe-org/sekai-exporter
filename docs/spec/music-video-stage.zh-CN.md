@@ -6,7 +6,7 @@
 
 ## 1. 运行时
 
-Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放一首歌的 3D 音乐视频。视频的数据指明一个舞台和若干布景（`stageInfo.id`、`stageInfo.stageDecorationInfos`），游戏为其中每一个实例化一个预制体（`Sekai.Core.MVDataLoader`、`Sekai.Live.StageNode`）：
+Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放一首歌的 3D 音乐视频。[视频的数据](music-video.zh-CN.md#music-video-data)指明一个舞台和若干布景（`stageInfo.id`、`stageInfo.stageDecorationInfos`），游戏为其中每一个实例化一个预制体（`Sekai.Core.MVDataLoader`、`Sekai.Live.StageNode`）：
 
 | 对象 | 资源包 | 预制体 | 命名为 |
 |---|---|---|---|
@@ -17,8 +17,8 @@ ID 至少写成四位数字。
 
 播放器用本形式的资产做同样的事。对每个模型，它：
 
-- 用每个材质所指明的着色器绘制每个渲染器，按渲染队列的顺序，并按引擎的方式给透明的渲染器排序；
-- 按游戏的方式绑定视频 `stage` 时间轴的轨道：以某个模型命名的动画轨道，经由该模型根上的 Animator 驱动根以下的节点；其余轨道绑定到模型的脚本上，控制组按其节点的名称绑定，其他的各有规则；
+- 用每个材质所指明的着色器（一个[着色器程序](shader-program.zh-CN.md)）绘制每个渲染器，按渲染队列的顺序，并按引擎的方式给透明的渲染器排序；
+- 按游戏的方式绑定视频 `stage` [时间轴](music-video.zh-CN.md#music-video-timeline)的轨道：以某个模型命名的动画轨道，经由该模型根上的 Animator 驱动根以下的节点；其余轨道绑定到模型的脚本上，控制组按其节点的名称绑定，其他的各有规则；
 - 每一帧运行模型的脚本（第 2 节）；
 - 视频替换贴图（`stageInfo.overrideTexture`）时，把资源包 `live_pv/model/stage_override_texture/<视频 id>` 中的贴图交给材质的 `_MainTex`、`_ColorTex`、`_LightMapTex` 与 `_SubTex` 属性：该资源包中的一张贴图替换同名的贴图（`Sekai.Core.StageFactory.OverrideTexture`）。这些贴图是[贴图形式](texture.zh-CN.md)的资产，模型中一张贴图的名称就是它在模型文件中的图像的名称。
 

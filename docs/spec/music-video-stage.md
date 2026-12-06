@@ -6,7 +6,7 @@ The stages the game's 3D music videos are performed on, and the decorations a vi
 
 ## 1. Runtime
 
-Moesekai's music video player, which plays the 3D music video of a song in a browser as the game does. The data of a video names a stage and decorations (`stageInfo.id`, `stageInfo.stageDecorationInfos`), and the game instantiates one prefab for each (`Sekai.Core.MVDataLoader`, `Sekai.Live.StageNode`):
+Moesekai's music video player, which plays the 3D music video of a song in a browser as the game does. The [data of a video](music-video.md#music-video-data) names a stage and decorations (`stageInfo.id`, `stageInfo.stageDecorationInfos`), and the game instantiates one prefab for each (`Sekai.Core.MVDataLoader`, `Sekai.Live.StageNode`):
 
 | What | Bundle | Prefab | Named |
 |---|---|---|---|
@@ -17,8 +17,8 @@ An ID is written with at least four digits.
 
 The player does the same with the assets of this form. With each model it:
 
-- draws every renderer with the shader each of its materials names, in the order of the render queues, and orders the transparent ones as the engine does;
-- binds the tracks of the video's `stage` timeline as the game does: an animation track named after a model moves the nodes below that model's root, through the animator of the root, and the other tracks bind to scripts of the models, a control group by the name of its node and the others by rules of their own;
+- draws every renderer with the shader each of its materials names (a [shader program](shader-program.md)), in the order of the render queues, and orders the transparent ones as the engine does;
+- binds the tracks of the video's `stage` [timeline](music-video.md#music-video-timeline) as the game does: an animation track named after a model moves the nodes below that model's root, through the animator of the root, and the other tracks bind to scripts of the models, a control group by the name of its node and the others by rules of their own;
 - runs the scripts of the model at every frame (section 2);
 - when the video replaces textures (`stageInfo.overrideTexture`), gives the properties `_MainTex`, `_ColorTex`, `_LightMapTex` and `_SubTex` of the materials the textures of the bundle `live_pv/model/stage_override_texture/<video id>`: a texture of that bundle replaces the texture of the same name (`Sekai.Core.StageFactory.OverrideTexture`). Those textures are assets of the [texture form](texture.md), and the name of a texture of a model is the name of its image in the model file.
 

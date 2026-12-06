@@ -99,7 +99,11 @@
 
 | 形式 | 状态 | 说明 |
 |---|---|---|
+| `music-video-data` | 计划中 | [音乐视频](spec/music-video.zh-CN.md#music-video-data) |
+| `music-video-timeline` | 计划中 | [音乐视频](spec/music-video.zh-CN.md#music-video-timeline)；`effect` 这个 part 的时间轴需要另一种形式 |
 | `music-video-stage`：舞台与舞台布景 | 已完成 | [音乐视频舞台](spec/music-video-stage.zh-CN.md)。舞台的镜头光斑与文字对象不在版本 1 之内 |
+| `shader-program` | 计划中 | [着色器程序](spec/shader-program.zh-CN.md) |
+| Clip 二进制 | 计划中 | [Clip 二进制](spec/clip-binaries.zh-CN.md) |
 
 ## MySekai
 

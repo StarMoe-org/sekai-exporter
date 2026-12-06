@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sekai_catalog::{LocalStore, MemoryUnitRecords, UnitRecords};
@@ -23,7 +23,7 @@ use sekai_pipeline::state::RegionState;
 use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Naming, Segment, Stream, Streamed};
 use sekai_pipeline::{BundleInput, Fusion, MemoryDerivations, NoBundleIndexes, Options, Version};
 use sekai_unity::index::BundleIndex;
-use sekai_unity::{Bundle, ByteSource, NoBlockCache, NoClasses, StoredFile, store_files};
+use sekai_unity::{Bundle, ByteSource, Chunk, NoBlockCache, NoClasses, StoredFile, store_files};
 use sha2::{Digest, Sha256};
 
 fn input(name: &str) -> BundleInput {
@@ -799,6 +799,184 @@ fn a_dependency_is_opened_once_and_kept_until_its_last_unit() {
             .all(|o| o.unit == "fixture_scene" && o.bundle == "fixture_scene")
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The fixture bundles under other names, noting in order when each is opened and let go: `a`
+/// and `c` are the data bundle, and `b` the scene bundle.
+#[derive(Default)]
+struct Noted(Mutex<Vec<String>>);
+
+impl Inputs for Noted {
+    fn open(&self, name: &str) -> io::Result<BundleInput> {
+        self.0.lock().unwrap().push(format!("open {name}"));
+        let fixture = if name == "b" {
+            "fixture_scene"
+        } else {
+            "fixture_data"
+        };
+        Ok(BundleInput {
+            name: name.to_owned(),
+            ..input(fixture)
+        })
+    }
+
+    fn release(&self, name: &str) {
+        self.0.lock().unwrap().push(format!("release {name}"));
+    }
+}
+
+#[test]
+fn a_bundle_is_let_go_once_after_the_segment_of_its_last_unit() {
+    let inputs = Noted::default();
+    let root = scratch("released");
+    let run = Run {
+        manifest: vec![entry("a", &["b"]), entry("b", &[]), entry("c", &["b"])],
+        segment: Segment {
+            units: 1,
+            bytes: u64::MAX,
+        },
+        inputs: &inputs,
+        ..Run::default()
+    };
+    let mut done = 0;
+    let streamed = streamed_in_segments(&root, &run, &mut || {
+        inputs
+            .0
+            .lock()
+            .unwrap()
+            .push(format!("segment {done} done"));
+        done += 1;
+        Ok(())
+    });
+    assert!(streamed.errors.is_empty(), "{:?}", streamed.errors);
+    // Two segments run while the next one is opened. a is in the window of the first unit only,
+    // and b in the windows of all three.
+    assert_eq!(
+        *inputs.0.lock().unwrap(),
+        [
+            "open a",
+            "open b",
+            "open c",
+            "release a",
+            "segment 0 done",
+            "segment 1 done",
+            "release b",
+            "release c",
+            "segment 2 done",
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The bytes of a fixture bundle, which refuse to be read once the evaluation let it go.
+struct Releasable {
+    bytes: Vec<u8>,
+    released: Arc<AtomicBool>,
+    late: Arc<AtomicUsize>,
+}
+
+impl ByteSource for Releasable {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read(&self, offset: u64, len: usize) -> sekai_unity::Result<Chunk<'_>> {
+        if self.released.load(Ordering::SeqCst) {
+            self.late.fetch_add(1, Ordering::SeqCst);
+            return Err(sekai_unity::Error::Read {
+                path: "released".to_owned(),
+                message: "read after it was let go".to_owned(),
+            });
+        }
+        self.bytes.read(offset, len)
+    }
+}
+
+/// The fixture bundles, which count the reads and opens of a bundle after it was let go.
+#[derive(Default)]
+struct Releasing {
+    released: Mutex<BTreeMap<String, Arc<AtomicBool>>>,
+    late: Arc<AtomicUsize>,
+}
+
+impl Inputs for Releasing {
+    fn open(&self, name: &str) -> io::Result<BundleInput> {
+        let mut released = self.released.lock().unwrap();
+        if released
+            .get(name)
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        {
+            self.late.fetch_add(1, Ordering::SeqCst);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        released.insert(name.to_owned(), flag.clone());
+        let fixture = input(name);
+        let bytes = fixture
+            .source
+            .read(0, fixture.source.len() as usize)
+            .unwrap()
+            .to_vec();
+        Ok(BundleInput {
+            source: Arc::new(Releasable {
+                bytes,
+                released: flag,
+                late: self.late.clone(),
+            }),
+            ..fixture
+        })
+    }
+
+    fn release(&self, name: &str) {
+        let released = self.released.lock().unwrap();
+        assert!(
+            !released[name].swap(true, Ordering::SeqCst),
+            "{name} let go twice"
+        );
+    }
+}
+
+#[test]
+fn letting_go_changes_no_result_and_lets_every_bundle_go_once() {
+    // Inputs that refuse reads after a bundle is let go would show a bundle let go while a
+    // segment still reads it, but these small fixtures are read before that could happen; the
+    // order of letting go is checked by `a_bundle_is_let_go_once_after_the_segment_of_its_last_unit`.
+    let manifests = [
+        manifest(),
+        vec![
+            entry("fixture_data", &["fixture_scene"]),
+            entry("fixture_scene", &[]),
+        ],
+    ];
+    for manifest in manifests {
+        let root = scratch("kept");
+        let kept = Run {
+            manifest: manifest.clone(),
+            ..Run::default()
+        };
+        let expected = (streamed(&root, &kept), files(&root));
+        std::fs::remove_dir_all(root).unwrap();
+        for units in [1, 100] {
+            let inputs = Releasing::default();
+            let root = scratch("let-go");
+            let run = Run {
+                manifest: manifest.clone(),
+                options: Options::threads(4),
+                segment: Segment {
+                    units,
+                    bytes: u64::MAX,
+                },
+                inputs: &inputs,
+                ..Run::default()
+            };
+            let streamed = streamed(&root, &run);
+            assert_eq!(streamed.evaluation.outputs, expected.0.evaluation.outputs);
+            assert_eq!(files(&root), expected.1);
+            assert_eq!(inputs.late.load(Ordering::SeqCst), 0, "{units}");
+            let released = inputs.released.into_inner().unwrap();
+            assert!(released.values().all(|flag| flag.load(Ordering::SeqCst)));
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
 }
 
 #[test]

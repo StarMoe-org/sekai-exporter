@@ -44,7 +44,8 @@ pub(super) fn watch(options: &Options, interval: Duration) -> Result<bool, lexop
 /// region is at its current version.
 ///
 /// With a bucket, the update works in `<output>/<region>`, which is removed after it, so that
-/// nothing builds up from one update to the next. The metrics of the last update of the region
+/// nothing builds up from one update to the next, and each bundle leaves it as soon as the
+/// evaluation is done with it. The metrics of the last update of the region
 /// are kept in `<output>/<region>.metrics.jsonl`.
 fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Result<bool, String> {
     let scratch = matches!(site, Site::Bucket(_));
@@ -57,6 +58,7 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
         options,
         region,
         work: &work,
+        scratch,
     };
     let looked = look(&run, config, site)?;
     let Some(change) = looked.change else {

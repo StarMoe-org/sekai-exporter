@@ -101,6 +101,10 @@ impl TryFrom<String> for Content {
 pub trait Inputs: Sync {
     /// The bundle of the manifest entry `name`, deobfuscated.
     fn open(&self, name: &str) -> io::Result<BundleInput>;
+
+    /// Tells that the evaluation is done with the bundle of the manifest entry `name`: no later
+    /// unit needs it, and it is not opened again. Its bytes may go.
+    fn release(&self, _name: &str) {}
 }
 
 /// How the roots of a bundle are named.
@@ -684,8 +688,9 @@ impl<'a> Opener<'_, 'a> {
 
     /// Lets go of the bundles in `held` that no unit from `end` on needs.
     fn release(&self, end: usize, held: &mut BTreeMap<usize, Held>) {
-        for (_, bundle) in held.extract_if(.., |&entry, _| self.units.last[entry] < end) {
+        for (entry, bundle) in held.extract_if(.., |&entry, _| self.units.last[entry] < end) {
             self.parsed.forget(&bundle.sha256);
+            self.inputs.release(&self.units.entries[entry].name);
         }
         let needed: HashSet<[u8; 32]> = held.values().map(|bundle| bundle.sha256).collect();
         self.kept

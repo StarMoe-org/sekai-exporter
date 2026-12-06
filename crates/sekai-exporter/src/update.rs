@@ -89,6 +89,7 @@ impl Options {
             options: self,
             region,
             work: &self.output,
+            scratch: false,
         })
     }
 }
@@ -99,6 +100,9 @@ struct Run<'o> {
     region: &'o str,
     /// The directory the update keeps its downloads, local store, catalog and ledger in.
     work: &'o Path,
+    /// Whether `work` is removed after the update, so that no later run takes its downloads,
+    /// which then leave it as soon as the evaluation is done with them.
+    scratch: bool,
 }
 
 impl Run<'_> {
@@ -289,16 +293,28 @@ struct Evaluated {
     failed: usize,
 }
 
+/// How many declared bytes of bundles a run whose downloads leave as they are evaluated fetches
+/// beyond the furthest bundle the evaluation opened: the bundles of about two segments.
+const FETCH_AHEAD: u64 = 2 << 30;
+
 /// Fetches `entries` while `evaluating` runs, so the first segments convert while later bundles
-/// are still on their way. Fails if the store, the records or the catalog do.
+/// are still on their way. When `discard`, each bundle leaves the input store once the
+/// evaluation is done with it, and fetching runs at most [`FETCH_AHEAD`] ahead of the
+/// evaluation, so the input store holds the bundles being evaluated and those about to be. Fails
+/// if the store, the records or the catalog do.
 fn fetch_and_evaluate(
     fetcher: &Fetcher<'_>,
     entries: &[BundleEntry],
     concurrency: usize,
+    discard: bool,
     evaluating: Evaluating<'_>,
     stream: &Stream<'_>,
 ) -> Result<Evaluated, String> {
-    let arriving = Arriving::new(fetcher.inputs);
+    let arriving = if discard {
+        Arriving::discarding(fetcher.inputs, entries, FETCH_AHEAD)
+    } else {
+        Arriving::new(fetcher.inputs)
+    };
     thread::scope(|scope| {
         let fetching = scope.spawn(|| {
             let _ending = arriving.ending();
@@ -320,7 +336,10 @@ fn fetch_and_evaluate(
                 Reuse::refresh(&selected, stream)?.evaluate(&arriving, stream)
             }
         };
+        let evaluation = arriving.evaluation();
         let evaluated = evaluate().map_err(|e| e.to_string());
+        arriving.evaluated(evaluated.is_ok());
+        drop(evaluation);
         let failed = fetching
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
@@ -863,8 +882,16 @@ impl Opened {
             }
         };
         let entries = in_opening_order(&all, evaluating.entries());
-        let evaluated =
-            fetch_and_evaluate(&fetcher, &entries, self.concurrency, evaluating, &stream);
+        // A manifest without dependencies has every bundle opened before any is let go.
+        let discard = run.scratch && self.listed;
+        let evaluated = fetch_and_evaluate(
+            &fetcher,
+            &entries,
+            self.concurrency,
+            discard,
+            evaluating,
+            &stream,
+        );
         let Evaluated { outcome, failed } = evaluated?;
         if failed > 0 || report(&outcome.streamed) > 0 {
             return Ok(None);

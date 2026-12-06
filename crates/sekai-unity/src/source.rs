@@ -107,6 +107,16 @@ impl FileSource {
             .len();
         Ok(Self { path, len })
     }
+
+    /// Closes the handle that the sources keep open for the file at `path`, if they keep one,
+    /// so that a file removed from its directory frees its space once the reads under way end.
+    /// A later read opens the file again.
+    pub fn close(path: &Path) {
+        OPEN.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .by_path
+            .remove(path);
+    }
 }
 
 fn read_error(path: &Path, error: io::Error) -> Error {
@@ -300,6 +310,24 @@ mod tests {
             }
         }
         assert!(sources[0].read(2, 3).is_err());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_closed_file_is_no_longer_kept_open_and_opens_again() {
+        let directory =
+            std::env::temp_dir().join(format!("sekai-unity-close-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("file");
+        std::fs::write(&path, b"bytes").unwrap();
+        let source = FileSource::open(&path).unwrap();
+        let kept = || OPEN.lock().unwrap().by_path.contains_key(&path);
+        assert_eq!(&*source.read(1, 2).unwrap(), b"yt");
+        assert!(kept());
+        FileSource::close(&path);
+        assert!(!kept());
+        assert_eq!(&*source.read(0, 2).unwrap(), b"by");
+        FileSource::close(&path);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

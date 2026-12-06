@@ -181,9 +181,9 @@ The document is UTF-8 JSON without insignificant whitespace, with the keys in th
 
 The document holds the stored state and the stored text of each program, so a renderer that sets the state and runs the programs as the engine does draws what the game draws. Splitting a text into its stages changes nothing a compiler sees: the text holds nothing outside the two stages, and a stage is what remains of the text when the macro of that stage alone is defined.
 
-On real bundles, with every shader of a version converted:
+On real bundles, with every shader of the shader bundles of a version converted (`shader/…` and `mysekai/shader`):
 
-- every program of type 4 is compiled and linked in a WebGL 2 context, after the change of §2 for the locations of uniforms, and all of them link; the programs of type 3 need OpenGL ES 3.1, which WebGL 2 does not offer;
+- every program of type 4 is compiled and linked in a WebGL 2 context, after the change of §2 for the locations of uniforms, and all of them link but those of `Mysekai/Fixture/Road` with the keyword `INSTANCING_ON`, whose vertex stage declares a storage buffer (`layout(std430) buffer`), which neither OpenGL ES 3.0 nor WebGL 2 has; the programs of type 3 need OpenGL ES 3.1, which WebGL 2 does not offer;
 - every `use` is looked up among the documents by the name of its shader and, without regard to case, of its pass, and finds exactly one pass;
 - every document is compared with that of an independent implementation of this specification.
 

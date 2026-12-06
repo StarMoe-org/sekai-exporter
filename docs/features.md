@@ -29,8 +29,9 @@ In `sekai-convert`, general to Unity content:
 | `text` | `TextAsset` and fonts |
 | `timeline` | Timeline assets into timeline documents |
 | `particles` | Particle systems into particle documents |
+| `shader` | Shaders, with the state of their passes and the GLSL ES text of their programs for OpenGL ES, in the [shader program form](spec/shader-program.md) |
 
-The features `ugui`, `timeline` and `particles` are defined and do not convert anything yet. These three asset forms have no root rules, so a build without them reports nothing with `not_compiled`, as rule 4 describes. `model` reads a prefab into a [model file](spec/model.md) and a [component document](spec/component-documents.md), and `animation` decodes `AnimationClip` into [clip documents](spec/clip-documents.md) or writes it as a [clip binary](spec/clip-binaries.md). The Live2D, costume and MySekai forms contain them, and the timelines of the music videos contain clip binaries; neither family produces assets of its own or glTF animation yet. `audio` does not convert `AudioClip` yet.
+The features `ugui`, `timeline` and `particles` are defined and do not convert anything yet. These three asset forms have no root rules, so a build without them reports nothing with `not_compiled`, as rule 4 describes. `model` reads a prefab into a [model file](spec/model.md) and a [component document](spec/component-documents.md), and `animation` decodes `AnimationClip` into [clip documents](spec/clip-documents.md) or writes it as a [clip binary](spec/clip-binaries.md). The Live2D, costume and MySekai forms contain them, and the timelines of the music videos contain clip binaries; neither family produces assets of its own or glTF animation yet. `audio` does not convert `AudioClip` yet. `shader` is not part of `default`: a build names it, or uses `full`.
 
 In `sekai-moesekai`, specific to this game, for the default consumer:
 

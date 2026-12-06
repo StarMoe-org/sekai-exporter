@@ -1292,6 +1292,7 @@ name = "sekai-convert"
 version = "0.2.6"
 dependencies = [
  "crc32fast",
+ "lz4_flex",
  "sekai-codec",
  "sekai-format",
  "sekai-unity",

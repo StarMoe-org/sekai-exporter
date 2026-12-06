@@ -178,6 +178,7 @@ fn converters_cover_every_form() {
             "font",
             "live2d-model",
             "live2d-motions",
+            "shader-program",
             "emoticon",
             "facial-table",
             "field-camera",

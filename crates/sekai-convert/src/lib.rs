@@ -32,6 +32,8 @@ pub mod particles;
 #[cfg(feature = "image")]
 mod read;
 pub mod roots;
+#[cfg(feature = "shader")]
+pub mod shader;
 pub mod tables;
 #[cfg(feature = "text")]
 pub mod text;

@@ -102,7 +102,7 @@ This page lists every part of the exporter with its state, so that anyone can se
 | `music-video-data` | Done | [Music videos](spec/music-video.md#music-video-data) |
 | `music-video-timeline` | Done | [Music videos](spec/music-video.md#music-video-timeline); the timeline of the `effect` part needs a form of its own |
 | `music-video-stage`: the stages and stage decorations | Done | [Music video stages](spec/music-video-stage.md). Lens flares and text objects of a stage are not part of version 1 |
-| `shader-program` | Planned | [Shader program](spec/shader-program.md) |
+| `shader-program` | Done | [Shader program](spec/shader-program.md). Every shader a container lists, behind the feature `shader` |
 | Clip binaries | Done | [Clip binaries](spec/clip-binaries.md) |
 
 ## MySekai

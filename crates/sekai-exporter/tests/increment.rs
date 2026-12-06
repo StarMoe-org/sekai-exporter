@@ -5,7 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use sekai_pipeline::records::{Entry, Pack, RECORD_PACKS};
 use sekai_testkit::nuverse::{Bundle, Cdn};
@@ -148,6 +149,20 @@ impl Scratch {
         bucket: Option<&Server>,
         options: &[&str],
     ) -> Output {
+        self.command(command, output, bucket, options)
+            .output()
+            .unwrap()
+    }
+
+    /// The command `command` with the output directory `output`, the configuration of the
+    /// regions and of `bucket` when there is one, and `options`.
+    fn command(
+        &self,
+        command: &[&str],
+        output: &str,
+        bucket: Option<&Server>,
+        options: &[&str],
+    ) -> Command {
         let regions = ["r", "s"].map(|name| (name.to_owned(), self.cdn.region()));
         let mut config = json!({ "regions": serde_json::Map::from_iter(regions) });
         if let Some(bucket) = bucket {
@@ -155,17 +170,16 @@ impl Scratch {
         }
         let config_file = self.root.join(format!("{output}.json"));
         std::fs::write(&config_file, config.to_string()).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_sekai-exporter"))
-            .args(command)
+        let mut run = Command::new(env!("CARGO_BIN_EXE_sekai-exporter"));
+        run.args(command)
             .arg(self.root.join(output))
             .arg("--config")
             .arg(config_file)
             .arg("--secrets")
             .arg(self.root.join("secrets"))
             .args(["--threads", "2"])
-            .args(options)
-            .output()
-            .unwrap()
+            .args(options);
+        run
     }
 
     /// The current pointer of `view` in the output directory `output`.
@@ -575,6 +589,46 @@ mod bucket {
         let (third, requests) = answered(&bucket, || scratch.update("third", Some(&bucket)));
         assert!(third.contains("unchanged"), "{third}");
         assert_eq!(requests.len(), 3, "{requests:?}");
+    }
+
+    #[test]
+    fn a_watching_update_with_a_bucket_publishes_what_an_update_does_and_leaves_no_downloads() {
+        let scratch = Scratch::new("watch-bucket");
+        let bucket = Server::start();
+        let mut watching = scratch
+            .command(
+                &["update", "r"],
+                "watching",
+                Some(&bucket),
+                &["--watch", "1s"],
+            )
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // The update works in watching/r, which it removes once it has published the version.
+        let work = scratch.root.join("watching/r");
+        let published = || VIEWS.iter().all(|view| pointer(&bucket, view).is_some());
+        let started = Instant::now();
+        while !(published()
+            && !work.exists()
+            && scratch.root.join("watching/r.metrics.jsonl").exists())
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(120),
+                "no update was published"
+            );
+            assert!(watching.try_wait().unwrap().is_none(), "the watch stopped");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        watching.kill().unwrap();
+        watching.wait().unwrap();
+
+        let fresh = Server::start();
+        scratch.update("fresh", Some(&fresh));
+        for view in VIEWS {
+            assert_eq!(files_of(&bucket, view), files_of(&fresh, view), "{view}");
+        }
     }
 
     #[test]

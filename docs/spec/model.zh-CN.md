@@ -21,7 +21,7 @@ Moesekai 的 3D 服装查看器，通过 three.js 及其 glTF 加载器实现。
 
 资产形式可以把多个预制体写进同一个文件，例如一个地点的各个场景。这时每个预制体是一个独立的场景，以其根游戏对象的名称命名，按资产形式给出的顺序排列；先显示哪个场景（`scene`）由资产形式选定。每个预制体的节点排在之前各预制体的节点之后，其渲染器只绑定同一预制体的骨骼。网格、材质、贴图与图像在各场景之间共用。只有一个预制体的文件只有一个场景，场景没有名称。
 
-游戏对象未激活的节点，其 `extras.active` 设为 `false`。渲染器被禁用的节点，其 `extras.enabled` 设为 `false`。`m_RootBone` 为模型节点的蒙皮，把该节点放入 `extras.rootBone`。渲染器的网格若是引擎自带资源（`Library/unity default resources` 或 `Resources/unity_builtin_extra`）中的对象，例如引擎的四边形，任何资源包都不含它，则文件中不绘制网格，其节点带 `extras.engineMesh`：`{ "file": <该文件>, "pathId": "<十进制 path id>" }`。
+游戏对象未激活的节点，其 `extras.active` 设为 `false`。渲染器被禁用的节点，其 `extras.enabled` 设为 `false`。`m_RootBone` 为模型节点的蒙皮，把该节点放入 `extras.rootBone`。渲染器的网格若是引擎自带资源（`Library/unity default resources` 或 `Resources/unity_builtin_extra`）中的对象，例如引擎的四边形，任何资源包都不含它，则文件中不绘制网格，其节点带 `extras.engineMesh`：`{ "file": <该文件>, "pathId": "<十进制 path id>" }`。没有指明网格的渲染器，即所在游戏对象没有 `MeshFilter`、或其 `MeshFilter` 的 `m_Mesh` 为空的 `MeshRenderer`，以及 `m_Mesh` 为空的 `SkinnedMeshRenderer`，在引擎中与在文件中一样什么也不画：它不加入任何网格、蒙皮或材质，其节点与其他节点一样写出。
 
 资产形式可以选择：网格是引擎自带资源中对象的渲染器，写出它的材质。这时 `extras.engineMesh` 还带有 `materials`：渲染器每个材质槽的材质在文件材质中的序号，没有材质的槽为 `null`。这些材质连同其贴图在文件中，虽然文件里没有网格用它们绘制；这样自己造出引擎网格的运行时就能画出它。不作此选择时，节点不记它的材质。
 

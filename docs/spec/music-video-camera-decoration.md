@@ -39,6 +39,8 @@ The model file is written with the choices of a stage: a renderer whose mesh sto
 
 The form does not carry the controller. Two decorations of the game have one, which plays a clip of its own on its nodes; the key lets the player know what it leaves out, while the decoration is still drawn and moved by the tracks of the timeline.
 
+In the decoration of video 0344, no renderer names a mesh: the mesh filters of its four `MeshRenderer` components name none, and its bundle holds none. The engine draws nothing for them, so its model file has nodes alone, without meshes or materials (see [model files](model.md)). A few other decorations have such a renderer beside those that draw.
+
 ## 3. Sources
 
 The root is a `GameObject` with a container path, compared without regard to case, of the form `…/live_pv/model/camera_decoration/<bundle>/decoration.prefab`, with `<bundle>` one path segment. This is the prefab the game loads by name from the bundle. The other prefabs of the bundles are not roots, such as `dessolve_024.prefab`, `text_024.prefab` and `decoration_sub.prefab`, nor are those in subdirectories or the imported model files (`.fbx`). The game sets the layer of every game object of the decoration after it instantiates it, so the stored layers are not part of the asset.

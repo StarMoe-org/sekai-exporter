@@ -7,18 +7,33 @@ use std::sync::Arc;
 use sekai_game::client::{PackageBundle, bundles_from};
 use sekai_layouts::{PlayerLayouts, ScriptTable, TableError, VersionTable};
 use sekai_pipeline::BundleInput;
-use sekai_pipeline::stream::{Entry, Inputs, Loose};
+use sekai_pipeline::stream::{Entry, Inputs, Loose, Referenced};
 use sha2::{Digest, Sha256};
 
 use crate::export::Source;
 
-/// The objects of a client package that are assets even when no container path names them: the
+/// The objects of a client package that are assets even when no container path names them. The
 /// player data holds many sprites that the client shows without loading them by path, such as the
-/// default frames of honors.
+/// default frames of honors. The client also loads materials by path, and the textures they use,
+/// such as the cross shadow of the characters of a live, are named by no container path of their
+/// own.
 const LOOSE: Loose<'static> = Loose {
     classes: &["Sprite"],
-    referenced: &[],
+    referenced: &[
+        material("Texture2D"),
+        material("Cubemap"),
+        material("Texture2DArray"),
+        material("Texture3D"),
+    ],
 };
+
+/// The textures of the class `class` that a material refers to.
+const fn material(class: &'static str) -> Referenced<'static> {
+    Referenced {
+        class,
+        by: "Material",
+    }
+}
 
 /// A client package as its bundles, with the layouts their files are read with.
 pub(crate) struct Package {

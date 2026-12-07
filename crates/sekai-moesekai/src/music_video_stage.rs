@@ -106,6 +106,7 @@ impl ModelForm {
             skip_empty_meshes: true,
             engine_mesh_materials: true,
             custom_attributes: self.custom_attributes,
+            engine_shaders: false,
         };
         let model = model_file(&prefab, &config, cx)?;
         let components = component_document(&prefab, |c| self.is_listed(c), cx)?

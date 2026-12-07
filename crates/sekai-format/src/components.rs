@@ -6,8 +6,12 @@ use crate::number::serialize_stored;
 
 /// The value of the `format` key.
 pub const FORMAT: &str = "components";
-/// The version of the document format.
+/// The version of a document whose references stay inside its prefab.
 pub const VERSION: u32 = 1;
+/// The version of a document whose references may also name other scenes of the model file, its
+/// meshes and materials, objects of the engine's own resources and objects of another document of
+/// the asset, and whose fields may hold bytes.
+pub const VERSION_2: u32 = 2;
 
 /// Components of a prefab with their stored fields, referring to the prefab's nodes by path.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -26,6 +30,16 @@ impl ComponentDocument {
         Self {
             format: FORMAT,
             version: VERSION,
+            components,
+        }
+    }
+
+    /// The document of `components` in version 2, whose references may name objects outside
+    /// the prefab and whose fields may hold bytes.
+    pub fn version_2(components: Vec<Component>) -> Self {
+        Self {
+            format: FORMAT,
+            version: VERSION_2,
             components,
         }
     }
@@ -84,6 +98,23 @@ pub enum Field {
     Struct(Fields),
     /// A reference to an object of the prefab.
     Ref(Reference),
+    /// Bytes (version 2).
+    Bytes(Bytes),
+}
+
+/// Bytes a field holds: inline when short, else named by the member that holds them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Bytes {
+    /// The number of bytes.
+    pub size: usize,
+    /// Their SHA-256, in lower-case hexadecimal.
+    pub sha256: String,
+    /// The bytes in Base64, when they are written inline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base64: Option<String>,
+    /// The role of the member that holds them, when they are not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member: Option<String>,
 }
 
 /// What a reference names.
@@ -100,6 +131,44 @@ pub enum Reference {
         /// Its class name.
         class: String,
     },
+    /// Version 2: a game object, or its transform, of another scene of the model file, by the
+    /// scene's index and the path below its root.
+    SceneNode {
+        /// The index of the scene.
+        scene: usize,
+        /// The path of the game object.
+        node: String,
+    },
+    /// Version 2: a listed component of the document of another scene, by the scene's index and
+    /// the component's index in that document.
+    SceneComponent {
+        /// The index of the scene.
+        scene: usize,
+        /// The index of the component.
+        component: usize,
+    },
+    /// Version 2: a component of another scene that its document does not list.
+    SceneUnlisted {
+        /// The index of the scene.
+        scene: usize,
+        /// The path of its game object.
+        node: String,
+        /// Its class name.
+        class: String,
+    },
+    /// Version 2: a mesh of the model file, by its index among the file's meshes.
+    Mesh(usize),
+    /// Version 2: a material of the model file, by its index among the file's materials.
+    Material(usize),
+    /// Version 2: an object of the engine's own resources, by its file and path ID.
+    External {
+        /// The file, such as `Library/unity default resources`.
+        file: String,
+        /// The path ID.
+        id: i64,
+    },
+    /// Version 2: an object of the document of the asset that the form names, by its position.
+    Object(usize),
 }
 
 impl Serialize for Field {
@@ -118,6 +187,7 @@ impl Serialize for Field {
                 target: target.into(),
             }
             .serialize(serializer),
+            Self::Bytes(bytes) => BytesJson { bytes }.serialize(serializer),
         }
     }
 }
@@ -129,14 +199,33 @@ struct RefJson<'a> {
     target: Target<'a>,
 }
 
+/// `{ "$bytes": { … } }`.
 #[derive(Serialize)]
+struct BytesJson<'a> {
+    #[serde(rename = "$bytes")]
+    bytes: &'a Bytes,
+}
+
+#[derive(Serialize, Default)]
 struct Target<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scene: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     node: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     component: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     class: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mesh: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    external: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object: Option<usize>,
 }
 
 impl<'a> From<&'a Reference> for Target<'a> {
@@ -144,18 +233,49 @@ impl<'a> From<&'a Reference> for Target<'a> {
         match reference {
             Reference::Node(node) => Self {
                 node: Some(node),
-                component: None,
-                class: None,
+                ..Self::default()
             },
             Reference::Component(index) => Self {
-                node: None,
                 component: Some(*index),
-                class: None,
+                ..Self::default()
             },
             Reference::Unlisted { node, class } => Self {
                 node: Some(node),
-                component: None,
                 class: Some(class),
+                ..Self::default()
+            },
+            Reference::SceneNode { scene, node } => Self {
+                scene: Some(*scene),
+                node: Some(node),
+                ..Self::default()
+            },
+            Reference::SceneComponent { scene, component } => Self {
+                scene: Some(*scene),
+                component: Some(*component),
+                ..Self::default()
+            },
+            Reference::SceneUnlisted { scene, node, class } => Self {
+                scene: Some(*scene),
+                node: Some(node),
+                class: Some(class),
+                ..Self::default()
+            },
+            Reference::Mesh(index) => Self {
+                mesh: Some(*index),
+                ..Self::default()
+            },
+            Reference::Material(index) => Self {
+                material: Some(*index),
+                ..Self::default()
+            },
+            Reference::External { file, id } => Self {
+                external: Some(file),
+                id: Some(id.to_string()),
+                ..Self::default()
+            },
+            Reference::Object(index) => Self {
+                object: Some(*index),
+                ..Self::default()
             },
         }
     }
@@ -216,6 +336,82 @@ mod tests {
         assert_eq!(
             std::str::from_utf8(&doc.to_bytes().unwrap()).unwrap(),
             r#"{"format":"components","version":1,"components":[{"class":"MonoBehaviour","script":"A/B.SpringManager","node":"","enabled":true,"fields":{"springBones":[{"$ref":{"component":1}}],"dynamicRatio":0.1,"bad":"NaN"}},{"class":"AimConstraint","script":null,"node":"Hip/Skirt","enabled":false,"fields":{"m_WorldUpObject":null,"m_Sources":[{"sourceTransform":{"$ref":{"node":"Hip"}},"weight":1.0}],"renderer":{"$ref":{"node":"Hip","class":"SkinnedMeshRenderer"}},"table":[["k",2]]}}]}"#
+        );
+    }
+
+    #[test]
+    fn the_references_of_version_2_are_pinned() {
+        let reference = |target: Reference| Field::Ref(target);
+        let doc = ComponentDocument::version_2(vec![Component {
+            class: "ParticleSystemRenderer".into(),
+            script: None,
+            node: "Particle".into(),
+            enabled: true,
+            fields: Fields(
+                [
+                    ("own", reference(Reference::Node("Particle".into()))),
+                    (
+                        "node",
+                        reference(Reference::SceneNode {
+                            scene: 2,
+                            node: String::new(),
+                        }),
+                    ),
+                    (
+                        "listed",
+                        reference(Reference::SceneComponent {
+                            scene: 1,
+                            component: 3,
+                        }),
+                    ),
+                    (
+                        "unlisted",
+                        reference(Reference::SceneUnlisted {
+                            scene: 0,
+                            node: "A".into(),
+                            class: "BoxCollider".into(),
+                        }),
+                    ),
+                    ("m_Mesh", reference(Reference::Mesh(4))),
+                    (
+                        "m_Materials",
+                        Field::Array(vec![reference(Reference::Material(5))]),
+                    ),
+                    (
+                        "engine",
+                        reference(Reference::External {
+                            file: "Library/unity default resources".into(),
+                            id: 10202,
+                        }),
+                    ),
+                    ("sprite", reference(Reference::Object(7))),
+                    (
+                        "m_VertexStreams",
+                        Field::Bytes(Bytes {
+                            size: 1,
+                            sha256: "ab".into(),
+                            base64: Some("AA==".into()),
+                            member: None,
+                        }),
+                    ),
+                    (
+                        "large",
+                        Field::Bytes(Bytes {
+                            size: 5000,
+                            sha256: "cd".into(),
+                            base64: None,
+                            member: Some("bytes/cd".into()),
+                        }),
+                    ),
+                ]
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect(),
+            ),
+        }]);
+        assert_eq!(
+            std::str::from_utf8(&doc.to_bytes().unwrap()).unwrap(),
+            r#"{"format":"components","version":2,"components":[{"class":"ParticleSystemRenderer","script":null,"node":"Particle","enabled":true,"fields":{"own":{"$ref":{"node":"Particle"}},"node":{"$ref":{"scene":2,"node":""}},"listed":{"$ref":{"scene":1,"component":3}},"unlisted":{"$ref":{"scene":0,"node":"A","class":"BoxCollider"}},"m_Mesh":{"$ref":{"mesh":4}},"m_Materials":[{"$ref":{"material":5}}],"engine":{"$ref":{"external":"Library/unity default resources","id":"10202"}},"sprite":{"$ref":{"object":7}},"m_VertexStreams":{"$bytes":{"size":1,"sha256":"ab","base64":"AA=="}},"large":{"$bytes":{"size":5000,"sha256":"cd","member":"bytes/cd"}}}}]}"#
         );
     }
 }

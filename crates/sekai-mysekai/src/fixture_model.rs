@@ -61,6 +61,7 @@ impl Converter for FixtureModel {
             skip_empty_meshes: false,
             engine_mesh_materials: false,
             custom_attributes: false,
+            engine_shaders: false,
         };
         let model = model_file(&prefab, &config, cx)?;
         let mut members = vec![file("model", "glb", model.glb)];

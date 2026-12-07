@@ -7,11 +7,17 @@
 use std::collections::BTreeMap;
 
 use sekai_convert::model::{
-    MaterialKeys, MeshTriangles, ModelConfig, NodeKeys, ParsedShader, Prefab, StateValue,
-    mesh_triangles, model_file, model_scenes,
+    MaterialKeys, MeshTriangles, ModelConfig, NodeKeys, Outside, ParsedShader, Prefab, StateValue,
+    Unattached, mesh_triangles, model_file, model_scenes, model_scenes_with,
+    scene_component_documents,
 };
-use sekai_convert::{Chunk, Context, ConvertError, Object, ObjectId, PPtr, Value};
+use sekai_convert::{Chunk, Context, ConvertError, EngineObject, Object, ObjectId, PPtr, Value};
+use sekai_format::components::Bytes;
 use serde_json::{Value as Json, json};
+
+/// The file of the engine's own resources among those a reference may name, and its name.
+const ENGINE: i32 = 9;
+const ENGINE_FILE: &str = "Resources/unity_builtin_extra";
 
 /// One file of one bundle, holding the given objects.
 struct File(Vec<Object>);
@@ -34,8 +40,25 @@ impl Context for File {
     }
 
     fn resolve(&self, _: ObjectId, reference: PPtr) -> Result<Option<ObjectId>, ConvertError> {
+        if reference.file_id == ENGINE {
+            return Err(ConvertError::new(
+                "missing_object",
+                "an object of the engine, which no bundle holds",
+            ));
+        }
         assert_eq!(reference.file_id, 0);
         Ok((reference.path_id != 0).then(|| id(reference.path_id)))
+    }
+
+    fn engine_object(
+        &self,
+        _: ObjectId,
+        reference: PPtr,
+    ) -> Result<Option<EngineObject>, ConvertError> {
+        Ok((reference.file_id == ENGINE).then(|| EngineObject {
+            file: ENGINE_FILE.to_owned(),
+            path_id: reference.path_id,
+        }))
     }
 
     fn resource(&self, _: ObjectId, path: &str, _: u64, _: u64) -> Result<Chunk<'_>, ConvertError> {
@@ -358,6 +381,7 @@ fn base_config() -> ModelConfig<'static> {
         skip_empty_meshes: false,
         engine_mesh_materials: false,
         custom_attributes: false,
+        engine_shaders: false,
     }
 }
 
@@ -650,6 +674,7 @@ fn a_form_may_draw_nothing_for_a_mesh_without_vertices() {
 fn custom_config() -> ModelConfig<'static> {
     ModelConfig {
         custom_attributes: true,
+        engine_shaders: false,
         ..base_config()
     }
 }
@@ -1447,4 +1472,283 @@ fn the_scene_shown_first_is_one_of_the_scenes() {
 fn a_game_object_is_in_one_scene_only() {
     let error = site_glb(&[1, 11], 0).err().expect("an error");
     assert_eq!(error.code, "malformed");
+}
+
+/// A reference to object `path_id` of the engine's own resources.
+fn engine(path_id: i64) -> Value {
+    Value::PPtr(PPtr {
+        file_id: ENGINE,
+        path_id,
+    })
+}
+
+/// The part, its material drawn with a shader of the engine.
+fn part_of_engine_shader() -> File {
+    let mut file = part();
+    let material = file.0.iter_mut().find(|o| o.id == id(6)).unwrap();
+    *get_mut(&mut material.fields, "m_Shader") = engine(10721);
+    file
+}
+
+#[test]
+fn a_form_may_write_a_material_whose_shader_is_of_the_engine() {
+    let file = part_of_engine_shader();
+    let prefab = Prefab::read(id(1), &file).expect("a prefab");
+    let config = ModelConfig {
+        engine_shaders: true,
+        ..base_config()
+    };
+    let bytes = model_file(&prefab, &config, &file)
+        .expect("a model file")
+        .glb;
+    let glb = Glb::read(&bytes);
+    let unity = &glb.json["materials"][0]["extras"]["unity"];
+    assert_eq!(unity["shader"], Json::Null);
+    assert_eq!(
+        unity["engineShader"],
+        json!({ "file": ENGINE_FILE, "pathId": "10721" })
+    );
+    // The key comes right after the name of the shader.
+    let written = String::from_utf8_lossy(&bytes);
+    let expected = format!(
+        r#""shader":null,"engineShader":{{"file":"{ENGINE_FILE}","pathId":"10721"}},"renderQueue""#
+    );
+    assert!(written.contains(&expected));
+    // A material of a shader of a bundle has no such key.
+    let glb = Glb::read(&part_glb(&config));
+    assert!(
+        glb.json["materials"][0]["extras"]["unity"]
+            .get("engineShader")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_shader_of_the_engine_fails_the_file_without_the_choice() {
+    let file = part_of_engine_shader();
+    let prefab = Prefab::read(id(1), &file).expect("a prefab");
+    let error = model_file(&prefab, &base_config(), &file).expect_err("a missing object");
+    assert_eq!(error.code, "missing_object");
+}
+
+/// The part, with a second mesh and a second material that no renderer draws.
+fn part_with_more() -> File {
+    let mut file = part();
+    file.0.push(mesh(11, "spark_mesh", UVS));
+    file.0.push(material(12, "spark_mat", &[("_MainTex", 7)]));
+    file
+}
+
+#[test]
+fn a_form_may_add_meshes_and_materials_that_no_renderer_draws() {
+    let file = part_with_more();
+    let prefab = Prefab::read(id(1), &file).expect("a prefab");
+    let unattached = Unattached {
+        meshes: vec![id(11), id(5), id(11)],
+        materials: vec![id(12), id(6)],
+    };
+    let (model, placed) =
+        model_scenes_with(&[&prefab], 0, &unattached, &base_config(), &file).expect("a model file");
+    let glb = Glb::read(&model.glb);
+    // The meshes the renderers draw come first; a mesh drawn without materials is a mesh of its
+    // own.
+    assert_eq!(glb.json["nodes"][0]["mesh"], json!(0));
+    assert_eq!(placed.meshes, BTreeMap::from([(id(11), 1), (id(5), 2)]));
+    assert_eq!(glb.json["meshes"][1]["name"], json!("spark_mesh"));
+    assert!(
+        glb.json["meshes"][1]["primitives"][0]
+            .get("material")
+            .is_none()
+    );
+    assert_eq!(glb.json["meshes"][0]["primitives"][0]["material"], json!(0));
+    assert_eq!(placed.materials, BTreeMap::from([(id(12), 1), (id(6), 0)]));
+    assert_eq!(glb.json["materials"][1]["name"], json!("spark_mat"));
+    // The texture both materials use is one image.
+    assert_eq!(model.images.len(), 1);
+    assert_eq!(
+        glb.json["scenes"],
+        json!([{ "name": "body", "nodes": [0] }])
+    );
+}
+
+/// Two hierarchies: `emitter` › `spark`, whose particle system and renderer refer to the other
+/// hierarchy `wall`, to a mesh and a material, to an object of the engine and to a texture; and
+/// `wall`, whose collider is listed.
+fn emitters() -> File {
+    let mut wall = transform(22, 21, [0.0; 3]);
+    let mut spark_transform = transform(4, 3, [0.0; 3]);
+    *get_mut(&mut spark_transform.fields, "m_Father") = r(2);
+    let mut emitter_transform = transform(2, 1, [0.0; 3]);
+    *get_mut(&mut emitter_transform.fields, "m_Children") = list(vec![r(4)]);
+    *get_mut(&mut wall.fields, "m_LocalPosition") = xyz(0.0, 5.0, 0.0);
+    let particle_system = Object {
+        class: "ParticleSystem".into(),
+        ..object(
+            30,
+            198,
+            s(vec![
+                ("m_GameObject", r(3)),
+                ("lengthInSec", f(5.0)),
+                ("ShapeModule", s(vec![("m_Mesh", r(11))])),
+                (
+                    "CollisionModule",
+                    s(vec![("m_Planes", list(vec![r(22), r(0)]))]),
+                ),
+                ("SubModule", s(vec![("subEmitter", r(23))])),
+                ("TriggerModule", s(vec![("collider", r(24))])),
+                ("UVModule", s(vec![("sprite", r(7))])),
+            ]),
+        )
+    };
+    let renderer = Object {
+        class: "ParticleSystemRenderer".into(),
+        ..object(
+            31,
+            199,
+            s(vec![
+                ("m_GameObject", r(3)),
+                ("m_Enabled", u(0)),
+                ("m_Materials", list(vec![r(12), r(0)])),
+                ("m_Mesh", engine(10202)),
+                ("m_Mesh1", r(11)),
+                ("m_VertexStreams", Value::Bytes(vec![0, 1, 3, 4])),
+                ("m_Large", Value::Bytes(vec![7; 5000])),
+                ("m_Self", r(30)),
+                ("m_Node", r(3)),
+            ]),
+        )
+    };
+    let collider = Object {
+        class: "BoxCollider".into(),
+        ..object(
+            23,
+            65,
+            s(vec![("m_GameObject", r(21)), ("m_Enabled", u(1))]),
+        )
+    };
+    let rigidbody = Object {
+        class: "Rigidbody".into(),
+        ..object(24, 54, s(vec![("m_GameObject", r(21))]))
+    };
+    File(vec![
+        game_object(1, "emitter", &[2], true),
+        emitter_transform,
+        game_object(3, "spark", &[4, 30, 31], true),
+        spark_transform,
+        particle_system,
+        renderer,
+        game_object(21, "wall", &[22, 23, 24], true),
+        wall,
+        collider,
+        rigidbody,
+        mesh(11, "spark_mesh", UVS),
+        material(12, "spark_mat", &[]),
+        texture(7, "spark_C"),
+    ])
+}
+
+/// The component documents of the scenes of [`emitters`], with the bytes each document holds
+/// apart.
+fn emitter_documents(
+    objects: &dyn Fn(ObjectId) -> Option<usize>,
+) -> Result<Vec<Json>, ConvertError> {
+    let file = emitters();
+    let prefabs: Vec<Prefab> = [1, 21]
+        .iter()
+        .map(|&root| Prefab::read(id(root), &file).expect("a prefab"))
+        .collect();
+    let prefabs: Vec<&Prefab> = prefabs.iter().collect();
+    let unattached = Unattached {
+        meshes: vec![id(11)],
+        materials: vec![id(12)],
+    };
+    let (_, placed) = model_scenes_with(&prefabs, 0, &unattached, &base_config(), &file)?;
+    let outside = Outside {
+        scenes: &prefabs,
+        placed: &placed,
+        objects,
+    };
+    let mut bytes = |stored: &[u8]| Bytes {
+        size: stored.len(),
+        sha256: format!("{}", stored.len()),
+        base64: (stored.len() <= 4096).then(|| "inline".to_owned()),
+        member: (stored.len() > 4096).then(|| "bytes/large".to_owned()),
+    };
+    let listed = |c: &Object| matches!(c.class_id, 198 | 199 | 65);
+    let documents = scene_component_documents(&outside, listed, &mut bytes, &file)?;
+    Ok(documents
+        .into_iter()
+        .map(|document| match document {
+            Some(document) => serde_json::from_slice(&document.to_bytes().unwrap()).unwrap(),
+            None => Json::Null,
+        })
+        .collect())
+}
+
+#[test]
+fn component_documents_of_version_2_name_what_lies_outside_a_scene() {
+    let objects = |target: ObjectId| (target == id(7)).then_some(5);
+    let documents = emitter_documents(&objects).expect("documents");
+    let emitter = &documents[0];
+    assert_eq!(emitter["format"], json!("components"));
+    assert_eq!(emitter["version"], json!(2));
+    let components = emitter["components"].as_array().unwrap();
+    assert_eq!(components.len(), 2);
+    // A particle system stores no switch: it is on.
+    assert_eq!(components[0]["class"], json!("ParticleSystem"));
+    assert_eq!(components[0]["node"], json!("spark"));
+    assert_eq!(components[0]["enabled"], json!(true));
+    assert_eq!(components[1]["enabled"], json!(false));
+    let system = &components[0]["fields"];
+    assert_eq!(
+        system["ShapeModule"]["m_Mesh"],
+        json!({ "$ref": { "mesh": 0 } })
+    );
+    assert_eq!(
+        system["CollisionModule"]["m_Planes"],
+        json!([{ "$ref": { "scene": 1, "node": "" } }, null])
+    );
+    assert_eq!(
+        system["SubModule"]["subEmitter"],
+        json!({ "$ref": { "scene": 1, "component": 0 } })
+    );
+    assert_eq!(
+        system["TriggerModule"]["collider"],
+        json!({ "$ref": { "scene": 1, "node": "", "class": "Rigidbody" } })
+    );
+    assert_eq!(
+        system["UVModule"]["sprite"],
+        json!({ "$ref": { "object": 5 } })
+    );
+    let renderer = &components[1]["fields"];
+    assert_eq!(
+        renderer["m_Materials"],
+        json!([{ "$ref": { "material": 0 } }, null])
+    );
+    assert_eq!(
+        renderer["m_Mesh"],
+        json!({ "$ref": { "external": ENGINE_FILE, "id": "10202" } })
+    );
+    assert_eq!(renderer["m_Mesh1"], json!({ "$ref": { "mesh": 0 } }));
+    assert_eq!(
+        renderer["m_VertexStreams"],
+        json!({ "$bytes": { "size": 4, "sha256": "4", "base64": "inline" } })
+    );
+    assert_eq!(
+        renderer["m_Large"],
+        json!({ "$bytes": { "size": 5000, "sha256": "5000", "member": "bytes/large" } })
+    );
+    assert_eq!(renderer["m_Self"], json!({ "$ref": { "component": 0 } }));
+    assert_eq!(renderer["m_Node"], json!({ "$ref": { "node": "spark" } }));
+    // The wall lists its collider alone, at the root.
+    let wall = documents[1]["components"].as_array().unwrap();
+    assert_eq!(wall.len(), 1);
+    assert_eq!(wall[0]["class"], json!("BoxCollider"));
+    assert_eq!(wall[0]["node"], json!(""));
+}
+
+#[test]
+fn a_component_that_names_an_object_neither_the_file_nor_the_asset_holds_is_unsupported() {
+    let error = emitter_documents(&|_| None).expect_err("an object outside");
+    assert_eq!(error.code, "unsupported");
 }

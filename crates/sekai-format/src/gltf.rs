@@ -275,6 +275,10 @@ pub struct MaterialExtras {
 pub struct UnityMaterial {
     /// The shader's name.
     pub shader: Option<String>,
+    /// The shader, when it is an object of the engine's own resources, which no bundle holds and
+    /// whose name the file therefore does not know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_shader: Option<EngineShader>,
     /// `m_CustomRenderQueue`.
     pub render_queue: i64,
     /// The keywords.
@@ -290,6 +294,16 @@ pub struct UnityMaterial {
     /// Further keys by name, as the form that writes the file defines them.
     #[serde(flatten)]
     pub further: BTreeMap<String, Json>,
+}
+
+/// A shader of the engine's own resources, by its file and path ID.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineShader {
+    /// The file, such as `Resources/unity_builtin_extra`.
+    pub file: String,
+    /// The path ID, in decimal.
+    pub path_id: String,
 }
 
 /// The keywords of a material.

@@ -536,8 +536,8 @@ fn transition(destination: u64) -> Value {
     ]))
 }
 
-/// A controller of two states, playing clips 52 and 53. Its default state is the first, but its
-/// entry leads to the second first, which the animator therefore starts in.
+/// A controller of two states, playing clips 52 and 53. Its default state is the first, which the
+/// animator starts in, though the first transition of its entry leads to the second.
 fn controller(path_id: i64) -> Object {
     controller_of(path_id, vec![state(0, false), state(1, true)])
 }
@@ -857,7 +857,7 @@ fn the_timeline_does_not_enter_the_prefabs_its_clips_place() {
             "",
             "eff_anim",
             "track_anim",
-            "spark_burst",
+            "spark_idle",
             "spark",
             "spark_sheet"
         ]
@@ -899,7 +899,7 @@ fn each_hierarchy_the_effects_place_or_meet_is_a_scene() {
         json!([{ "name": "eff", "nodes": [0] }, { "name": "plane", "nodes": [2] }])
     );
     assert_eq!(model["scene"], json!(0));
-    // The animator starts with the clip its entry leads to, not that of its default state.
+    // The animator starts in the default state of its layer, not where its entry leads first.
     assert_eq!(
         model["nodes"][0]["extras"],
         json!({ "active": false, "animator": true, "animatorController": true, "animatorClip": 8 })
@@ -1072,7 +1072,7 @@ fn a_controller_that_does_not_reduce_to_a_clip_is_unsupported() {
     // A state that blends two clips.
     let mut bundles = effects();
     let at = bundles.0.iter().position(|o| o.id == id(70)).unwrap();
-    bundles.0[at] = controller_of(70, vec![state(0, false), state_of(1, true, 2)]);
+    bundles.0[at] = controller_of(70, vec![state_of(0, false, 2), state(1, true)]);
     let error = convert(&bundles).expect_err("unsupported");
     assert_eq!(error.code, "unsupported");
 }

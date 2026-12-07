@@ -91,7 +91,7 @@ Each node has these keys in its `extras`, beside those of every model file:
 | `animatorClip` | The position in the document of the animation clip the controller plays, whose clip binary is the member `clip/<n>`. Absent when the controller plays none |
 | `sortingLayer`, `sortingOrder`, `bounds` | As in a [stage](music-video-stage.md#2-contents), for a `MeshRenderer` or `SkinnedMeshRenderer` |
 
-The controllers of the game's effects have no parameters, one layer and a state that plays one clip and never leaves it, so the form gives only that clip: the `Animator` plays it from the time the game activates the instance, at its own speed, again from its start when the clip binary says it loops (`loop`). The state is the one the first transition of the entry of the layer's state machine leads to. The engine takes the first transition of the entry whose conditions hold, and a transition without conditions always holds; the transition to the default state of the layer is the last of the entry. A controller without a layer, or whose state has no motion, plays nothing.
+The controllers of the game's effects have no parameters, one layer and a state that plays one clip and never leaves it, so the form gives only that clip: the `Animator` plays it from the time the game activates the instance, at its own speed, again from its start when the clip binary says it loops (`loop`). The state is the default state of the layer's state machine (`m_DefaultState`): the engine starts each layer in its default state and does not take the transitions of the entry then, which it takes only when a transition enters the state machine, and nothing enters it again. (Unity 6.4 added `AnimatorController.evaluateEntryTransitionsOnStart`, for controllers that take the entry's transitions at the start; the game's controllers come from an older engine and do not store it.) Some controllers of the game have an entry whose first transition leads to another state, without conditions; the animator does not play that state. A controller without a layer, or whose default state has no motion, plays nothing.
 
 ### The component documents
 
@@ -133,9 +133,9 @@ A component that stores no switch, such as a particle system, is enabled. The do
 | The walk reaches an object of a class other than those of §2 | Error `unsupported` |
 | The document refers to a component of a game object of another bundle, or to a game object of another bundle that the container of that bundle does not list | Error `unsupported` |
 | A listed component refers to a game object, or a component of one, of another bundle | Error `unsupported` |
-| A controller has parameters, state machine behaviours, more than one layer or transitions from any state; the first transition of its entry has conditions; or the state it leads to has transitions, plays a blend tree, changes the speed, the start or the side of its clip, or loops otherwise than its clip | Error `unsupported` |
+| A controller has parameters, state machine behaviours, more than one layer or transitions from any state; or its default state has transitions, plays a blend tree, changes the speed, the start or the side of its clip, or loops otherwise than its clip | Error `unsupported` |
 | An `Animator` names an object that is not a controller | Error `unsupported` |
-| A controller does not hold what its layer, entry or state names | Error `malformed` |
+| A controller does not hold what its layer or state names, such as its default state | Error `malformed` |
 | An animation clip is one that clip binaries do not hold, or is malformed; a texture cannot be decoded | That error, as in the `music-video-timeline` form |
 | The model file or a component document cannot be written | The error its page gives |
 
@@ -153,7 +153,7 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video_effect.rs`) and `cra
 - the members and their order;
 - that the document does not enter the prefabs its clips place, writes them by their scene, writes a prefab of another bundle by its container path, and lists the clips the animators start with, the sprites particle systems draw and their textures, with the member `image/<n>`;
 - that a hierarchy no clip places but a particle system refers to is a scene;
-- the keys of the nodes, and that an animator plays the state the first transition of its entry leads to;
+- the keys of the nodes, and that an animator plays the default state of its layer, not the state the first transition of its entry leads to;
 - that a controller without a layer plays nothing, and that controllers with parameters, behaviours, several layers or a blend tree give `unsupported`;
 - that a material keeps a shader its bundle embeds and names a shader of the engine in `engineShader`, and that the meshes and materials of particles are in the model file without a node;
 - each reference of a component document of version 2, and that a component that refers to a game object of another bundle gives `unsupported`;

@@ -410,8 +410,8 @@ fn transform_of(game_object: ObjectId, cx: &dyn Context) -> Result<Object, Conve
 }
 
 /// The animation clip the animator `animator` starts with, when it names a controller whose state
-/// machine reduces to one: no parameters, one layer, and a state the entry leads to that plays
-/// one clip, at its own speed, and never leaves. `None` for an animator without a controller,
+/// machine reduces to one: no parameters, one layer, and a default state that plays one clip, at
+/// its own speed, and never leaves. `None` for an animator without a controller,
 /// and for one whose controller plays nothing.
 fn start_clip(animator: &Object, cx: &dyn Context) -> Result<Option<ObjectId>, ConvertError> {
     let Some(controller) = cx.resolve(animator.id, reference(&animator.fields, "m_Controller")?)?
@@ -453,28 +453,17 @@ fn start_clip(animator: &Object, cx: &dyn Context) -> Result<Option<ObjectId>, C
             "an animator controller has transitions from any state",
         ));
     }
-    let mut entry = None;
-    for selector in list(machine, "m_SelectorStateConstantArray")? {
-        let selector = data(selector)?;
-        if flag(selector, "m_IsEntry")? {
-            entry = Some(selector);
-            break;
-        }
-    }
-    let entry = entry.ok_or_else(|| malformed("a state machine has no entry"))?;
-    let first = data(
-        list(entry, "m_TransitionConstantArray")?
-            .first()
-            .ok_or_else(|| malformed("the entry of a state machine leads nowhere"))?,
-    )?;
-    if !list(first, "m_ConditionConstantArray")?.is_empty() {
-        return Err(unsupported("the entry of a state machine has a condition"));
-    }
+    // The engine starts a layer in the default state of its state machine, without the
+    // transitions of the entry, which it takes only when a transition enters the state machine
+    // (before Unity 6.4 and its `AnimatorController.evaluateEntryTransitionsOnStart`). Nothing
+    // enters it again: the state never leaves and no state of any state machine leads to it.
     let states = list(machine, "m_StateConstantArray")?;
     let state = data(
         states
-            .get(index(first, "m_Destination")?)
-            .ok_or_else(|| unsupported("the entry of a state machine leads to no state"))?,
+            .get(index(machine, "m_DefaultState")?)
+            .ok_or_else(|| {
+                malformed("the default state of a state machine is not one of its states")
+            })?,
     )?;
     if !list(state, "m_TransitionConstantArray")?.is_empty() {
         return Err(unsupported(

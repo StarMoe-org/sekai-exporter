@@ -1651,6 +1651,7 @@ fn emitters() -> File {
 /// apart.
 fn emitter_documents(
     objects: &dyn Fn(ObjectId) -> Option<usize>,
+    written: &dyn Fn(&Object, &str, &Value) -> bool,
 ) -> Result<Vec<Json>, ConvertError> {
     let file = emitters();
     let prefabs: Vec<Prefab> = [1, 21]
@@ -1675,7 +1676,7 @@ fn emitter_documents(
         member: (stored.len() > 4096).then(|| "bytes/large".to_owned()),
     };
     let listed = |c: &Object| matches!(c.class_id, 198 | 199 | 65);
-    let documents = scene_component_documents(&outside, listed, &mut bytes, &file)?;
+    let documents = scene_component_documents(&outside, listed, written, &mut bytes, &file)?;
     Ok(documents
         .into_iter()
         .map(|document| match document {
@@ -1688,7 +1689,7 @@ fn emitter_documents(
 #[test]
 fn component_documents_of_version_2_name_what_lies_outside_a_scene() {
     let objects = |target: ObjectId| (target == id(7)).then_some(5);
-    let documents = emitter_documents(&objects).expect("documents");
+    let documents = emitter_documents(&objects, &|_, _, _| true).expect("documents");
     let emitter = &documents[0];
     assert_eq!(emitter["format"], json!("components"));
     assert_eq!(emitter["version"], json!(2));
@@ -1749,6 +1750,38 @@ fn component_documents_of_version_2_name_what_lies_outside_a_scene() {
 
 #[test]
 fn a_component_that_names_an_object_neither_the_file_nor_the_asset_holds_is_unsupported() {
-    let error = emitter_documents(&|_| None).expect_err("an object outside");
+    let error = emitter_documents(&|_| None, &|_, _, _| true).expect_err("an object outside");
     assert_eq!(error.code, "unsupported");
+}
+
+#[test]
+fn a_form_may_leave_out_fields_of_a_listed_component() {
+    let objects = |target: ObjectId| (target == id(7)).then_some(5);
+    // The particle system without its trigger and the renderer without its streams.
+    let written = |component: &Object, name: &str, _: &Value| {
+        !matches!(
+            (component.class_id, name),
+            (198, "TriggerModule") | (199, "m_VertexStreams")
+        )
+    };
+    let documents = emitter_documents(&objects, &written).expect("documents");
+    let components = documents[0]["components"].as_array().unwrap();
+    let has = |c: &Json, name: &str| c["fields"].get(name).is_some();
+    assert!(!has(&components[0], "TriggerModule"));
+    for name in [
+        "lengthInSec",
+        "ShapeModule",
+        "CollisionModule",
+        "SubModule",
+        "UVModule",
+    ] {
+        assert!(has(&components[0], name), "{name}");
+    }
+    assert!(!has(&components[1], "m_VertexStreams"));
+    assert!(has(&components[1], "m_Materials"));
+    // What a left-out field names is still named by the others.
+    assert_eq!(
+        components[0]["fields"]["SubModule"]["subEmitter"],
+        json!({ "$ref": { "scene": 1, "component": 0 } })
+    );
 }

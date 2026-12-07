@@ -5,7 +5,7 @@
 //! clips place as the scenes of one model file, and the particle systems and scripts of those
 //! prefabs as component documents.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sekai_convert::clip_binary::{HELD_FIELDS as CLIP_FIELDS, clip_binary};
 use sekai_convert::image::Texture;
@@ -213,7 +213,11 @@ fn convert(root: ObjectId, cx: &dyn Context) -> Result<Asset, ConvertError> {
                 member,
             }
         };
-        let documents = scene_component_documents(&outside, is_listed, &mut bytes, cx)?;
+        let switched = particle_curves(&walk)?;
+        let written = |component: &Object, name: &str, value: &Value| {
+            written(component, name, value, &switched)
+        };
+        let documents = scene_component_documents(&outside, is_listed, written, &mut bytes, cx)?;
         members.push(file("model", "glb", model.glb));
         for (scene, document) in documents.into_iter().enumerate() {
             if let Some(document) = document {
@@ -229,6 +233,49 @@ fn convert(root: ObjectId, cx: &dyn Context) -> Result<Asset, ConvertError> {
     members.extend(media);
     members.extend(payloads.members);
     Ok(Asset { members })
+}
+
+/// The attributes of the curves that the animation clips of the document `walk` lists bind to
+/// particle systems: the CRC-32 of the path of the property each drives, such as
+/// `SizeModule.enabled`, whatever the game object.
+fn particle_curves(walk: &Walk) -> Result<HashSet<u32>, ConvertError> {
+    let mut attributes = HashSet::new();
+    for clip in walk
+        .objects()
+        .iter()
+        .filter(|o| o.class_id == ANIMATION_CLIP)
+    {
+        let constant = field(&clip.fields, "m_ClipBindingConstant")?;
+        for binding in list(constant, "genericBindings")? {
+            if field(binding, "typeID")?.as_i64() != Some(PARTICLE_SYSTEM.into()) {
+                continue;
+            }
+            let attribute = field(binding, "attribute")?
+                .as_u64()
+                .and_then(|a| u32::try_from(a).ok())
+                .ok_or_else(|| malformed("the attribute of a binding is not a 32-bit hash"))?;
+            attributes.insert(attribute);
+        }
+    }
+    Ok(attributes)
+}
+
+/// Whether the component documents write the stored field `name`, holding `value`, of
+/// `component`: every field but a module of a particle system that is off and whose switch no
+/// curve of `switched` drives (`<module>.enabled`). A module is a field that is a structure with
+/// a field `enabled`.
+fn written(component: &Object, name: &str, value: &Value, switched: &HashSet<u32>) -> bool {
+    if component.class_id != PARTICLE_SYSTEM {
+        return true;
+    }
+    let Some(enabled) = value.get("enabled") else {
+        return true;
+    };
+    let on = enabled
+        .as_bool()
+        .or_else(|| enabled.as_u64().map(|v| v != 0))
+        .unwrap_or(true);
+    on || switched.contains(&crc32fast::hash(format!("{name}.enabled").as_bytes()))
 }
 
 /// Whether the component documents list `component`.

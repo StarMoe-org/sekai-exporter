@@ -99,7 +99,7 @@ Each document lists, in the order of [component documents](component-documents.m
 
 | Class | What it is in the game |
 |---|---|
-| `ParticleSystem` | A particle system, with every module as stored |
+| `ParticleSystem` | A particle system, with its modules as stored, except those that are off (below) |
 | `ParticleSystemRenderer` | How its particles are drawn: the mode, the materials, the meshes and the order among the transparent renderers |
 | `TrailRenderer` | A trail behind a moving node |
 | `SpriteRenderer`, `SpriteMask` | A sprite, and a mask the particles of a renderer may be drawn inside or outside of |
@@ -113,6 +113,8 @@ and the `MonoBehaviour` components with the scripts the [stage form](music-video
 | `Assembly-CSharp/Sekai.Core.Live.EffectDrawCameraSelectController` | Chooses the cameras that draw its node: the main camera, the second camera, or both |
 | `Assembly-CSharp/Sekai.Core.Live.MaterialController.BrightnessMaterial` | Gives the materials of its renderer its intensity and texture offset at every frame, fields that clips animate |
 
+A module of a particle system is a field of the `ParticleSystem` that is a structure with a field `enabled`, such as `NoiseModule`. The engine does not run a module that is off (`enabled` false), and its other fields do not change what the system does until something turns it on. In the game's effects only the curves of animation clips do: a curve whose binding (`m_ClipBindingConstant.genericBindings`) has the class 198 and, as `attribute`, the CRC-32 of the property path `<module>.enabled`, such as `SizeModule.enabled` or `EmissionModule.enabled`. So the documents leave out a module that is off unless an animation clip of the document binds such a curve to its switch; the clip may play on any game object of the effects, so the module is written in every particle system of the asset. The clips of the document are those of the tracks (the `clip` of a `LiveEffectClip` and the clips of animation tracks) and those the controllers play. **A module the document does not hold is off.** The other fields are written as stored, a module that is on, `InitialModule` and the fields that are not modules alike. The walk and the model file still read every field, so what a module left out refers to, such as the mesh of its shape, stays in the asset.
+
 A component that stores no switch, such as a particle system, is enabled. The documents are of version 2: a listed component may refer to a game object or component of another scene, to a mesh or a material of the model file, to an object of the engine's own resources, such as the cube a particle renderer draws, and to an object of the document, such as a sprite; and its fields may hold bytes, such as the vertex streams of a particle renderer.
 
 ## 3. Sources
@@ -121,7 +123,7 @@ A component that stores no switch, such as a particle system, is enabled. The do
 
 **Walk:** as in the `music-video-timeline` form, starting at the timeline, except that a game object, or a component of one, is not read: it is written as §2 says, and the walk does not follow its references. The hierarchy of a game object of the bundle of the timeline becomes a scene. Then, for each scene in order, the animators and the listed components of its game objects name what the walk goes on with (§2): a game object of the same bundle adds its hierarchy as a scene, a mesh or a material joins the model file, and any other object joins the walk.
 
-**Fields read:** all stored fields of every object the walk reaches, except those of shaders and scripts beyond their names; the hierarchies, renderers, meshes, materials and textures of the scenes, as model files read them; the stored fields of the listed components; and the controller of every `Animator` of the scenes.
+**Fields read:** all stored fields of every object the walk reaches, except those of shaders and scripts beyond their names, among them the bindings of the animation clips; the hierarchies, renderers, meshes, materials and textures of the scenes, as model files read them; the stored fields of the listed components; and the controller of every `Animator` of the scenes.
 
 **Outcomes other than an asset:**
 
@@ -143,7 +145,7 @@ The document is written as the `music-video-timeline` document is: UTF-8 JSON wi
 
 ## 5. Correctness
 
-The document holds the stored values of the timeline and its clips, the model file every game object, renderer, mesh and material of the hierarchies the effects place, and the component documents the stored fields of the particle systems, their renderers and the scripts, so a player that interprets them as the engine and the game do shows what the game shows. It does not reproduce the random numbers of the engine's particle systems, which the engine does not publish.
+The document holds the stored values of the timeline and its clips, the model file every game object, renderer, mesh and material of the hierarchies the effects place, and the component documents the stored fields of the particle systems, but for modules that are off and that no clip turns on, of their renderers and of the scripts, so a player that interprets them as the engine and the game do shows what the game shows. It does not reproduce the random numbers of the engine's particle systems, which the engine does not publish.
 
 In the tests of `crates/sekai-moesekai` (`tests/music_video_effect.rs`) and `crates/sekai-convert` (`tests/model.rs`), objects built in memory check:
 
@@ -155,6 +157,7 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video_effect.rs`) and `cra
 - that a controller without a layer plays nothing, and that controllers with parameters, behaviours, several layers or a blend tree give `unsupported`;
 - that a material keeps a shader its bundle embeds and names a shader of the engine in `engineShader`, and that the meshes and materials of particles are in the model file without a node;
 - each reference of a component document of version 2, and that a component that refers to a game object of another bundle gives `unsupported`;
+- that a module that is off is left out of the document unless a clip of the document binds a curve to its switch, while a module that is on and the fields that are not modules are written, and that the model file does not change;
 - that the same timeline gives the same bytes.
 
 On real bundles, the form is run on the effects of every video of a version together with the bundles they depend on, and every asset that is not produced is explained. The model files pass the Khronos glTF Validator without errors. The components of every prefab are counted by class and script, and the references that leave a prefab by class and bundle, from the object documents of the same bundles, to check the lists of section 2; the controllers of every animator are reduced by an independent script, to check that each reduces.

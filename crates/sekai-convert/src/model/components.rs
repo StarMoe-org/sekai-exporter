@@ -141,10 +141,13 @@ pub struct Outside<'a> {
 
 /// The component documents of version 2 of the scenes of a model file, specified in
 /// `docs/spec/component-documents.md`: for each scene, the components of its game objects that
-/// `listed` selects, or `None` when it selects none. `bytes` writes the bytes a field holds.
+/// `listed` selects, or `None` when it selects none. `written` says whether a document writes a
+/// stored field of a listed component, by its name and value: a form may leave out fields that
+/// its page names. `bytes` writes the bytes a field holds.
 pub fn scene_component_documents(
     outside: &Outside<'_>,
     listed: impl Fn(&Object) -> bool,
+    written: impl Fn(&Object, &str, &Value) -> bool,
     bytes: &mut dyn FnMut(&[u8]) -> Bytes,
     cx: &dyn Context,
 ) -> Result<Vec<Option<ComponentDocument>>, ConvertError> {
@@ -195,7 +198,9 @@ pub fn scene_component_documents(
                 };
                 let fields = stored
                     .iter()
-                    .filter(|(name, _)| !ENGINE_FIELDS.contains(&name.as_str()))
+                    .filter(|(name, value)| {
+                        !ENGINE_FIELDS.contains(&name.as_str()) && written(object, name, value)
+                    })
                     .map(|(name, value)| Ok((name.clone(), writer.field(object.id, value)?)))
                     .collect::<Result<_, ConvertError>>()?;
                 // A component that is not a behaviour, such as a particle system, stores no

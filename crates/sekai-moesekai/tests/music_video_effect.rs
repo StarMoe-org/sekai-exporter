@@ -975,6 +975,65 @@ fn the_components_of_a_scene_name_the_model_the_other_scenes_and_the_timeline() 
     );
 }
 
+/// CRC-32 of `SizeModule.enabled`, the attribute of a curve that switches that module.
+const SIZE_MODULE_ENABLED: u64 = 3_593_144_917;
+
+#[test]
+fn a_module_that_is_off_is_written_only_when_a_clip_switches_it() {
+    let mut bundles = effects();
+    let Value::Struct(system) = bundles.field(15, &[]) else {
+        panic!("not a structure")
+    };
+    let module = |enabled: bool| s(vec![("enabled", flag(enabled)), ("scalar", f(2.0))]);
+    system.push(("SizeModule".into(), module(false)));
+    system.push(("NoiseModule".into(), module(false)));
+    system.push(("ColorModule".into(), module(true)));
+    // The clip of the first clip of the track switches the size module of a particle system.
+    let Value::Array(bindings) = bundles.field(50, &["m_ClipBindingConstant", "genericBindings"])
+    else {
+        panic!("not an array")
+    };
+    let mut binding = bindings[0].clone();
+    let Value::Struct(fields) = &mut binding else {
+        panic!("not a structure")
+    };
+    for (name, value) in fields.iter_mut() {
+        match name.as_str() {
+            "path" => *value = u(7),
+            "attribute" => *value = u(SIZE_MODULE_ENABLED),
+            "typeID" => *value = i(198),
+            "customType" => *value = i(27),
+            _ => {}
+        }
+    }
+    bindings.push(binding);
+    let constants = &["m_MuscleClip", "m_Clip", "data", "m_ConstantClip", "data"];
+    *bundles.field(50, constants) = list(vec![f(1.0), f(2.0), f(3.0), f(1.0)]);
+    let asset = convert(&bundles).expect("an asset");
+    let system = &json_of(&asset, "components/0")["components"][0]["fields"];
+    // Off and switched by a clip: written. Off and not switched: left out. On: written.
+    assert_eq!(system["SizeModule"]["enabled"], json!(false));
+    assert!(system.get("NoiseModule").is_none());
+    assert_eq!(system["ColorModule"]["enabled"], json!(true));
+    // A field that is not a module is written whatever it holds.
+    assert!(system.get("CollisionModule").is_some());
+    // The model file is the same as without the modules.
+    assert_eq!(
+        file(&asset, "model"),
+        file(&convert(&effects()).unwrap(), "model")
+    );
+
+    // Without the curve, the size module is left out too.
+    let mut bundles = effects();
+    let Value::Struct(system) = bundles.field(15, &[]) else {
+        panic!("not a structure")
+    };
+    system.push(("SizeModule".into(), module(false)));
+    let asset = convert(&bundles).expect("an asset");
+    let system = &json_of(&asset, "components/0")["components"][0]["fields"];
+    assert!(system.get("SizeModule").is_none());
+}
+
 #[test]
 fn a_timeline_that_places_no_prefab_is_its_document_alone() {
     let mut bundles = effects();

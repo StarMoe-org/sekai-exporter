@@ -1387,6 +1387,7 @@ name = "sekai-moesekai"
 version = "0.2.6"
 dependencies = [
  "base64",
+ "crc32fast",
  "png",
  "sekai-codec",
  "sekai-convert",

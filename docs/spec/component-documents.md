@@ -74,6 +74,7 @@ Field values are written as stored:
 A form whose model file holds several prefabs as scenes, and whose components refer outside their prefab, writes one document of version 2 for each scene. It is written as version 1, with these differences:
 
 - `enabled` is `true` for a component that stores no `m_Enabled`, such as a particle system, which the engine always runs.
+- A form may leave out stored fields of a listed component that do not change what the component does, such as the modules of a particle system that are off; its page says which, and what a field that is left out stands for.
 - A field may hold bytes, written as in the [`scenario-prefab`](scenario-prefab.md#2-contents) document: `{ "$bytes": { "size": n, "sha256": "…", "base64": "…" } }` up to 4096 bytes, and `{ "$bytes": { "size": n, "sha256": "…", "member": "bytes/<sha256>" } }` above, the member of the asset that holds them.
 - A reference may also name:
 

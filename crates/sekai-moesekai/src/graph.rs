@@ -161,6 +161,12 @@ impl Walk {
         Ok(())
     }
 
+    /// The objects the document lists, in order.
+    #[cfg(feature = "music-video")]
+    pub(crate) fn objects(&self) -> &[Object] {
+        &self.objects
+    }
+
     /// The position of `id` in the document, when it lists it.
     #[cfg(feature = "music-video")]
     pub(crate) fn position(&self, id: ObjectId) -> Option<usize> {

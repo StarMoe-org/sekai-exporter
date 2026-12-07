@@ -197,6 +197,8 @@ fn converters_cover_every_form() {
             "music-video-data",
             "music-video-timeline",
             "music-video-stage",
+            "music-video-camera-decoration",
+            "music-video-penlight",
         ]
     );
 }

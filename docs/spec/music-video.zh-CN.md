@@ -6,7 +6,7 @@
 
 ## 1. 运行时
 
-Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放一首歌的 3D 音乐视频。对一个视频，它读取数据，加载表演者的模型（[服装模型](costume.zh-CN.md)）与舞台及其布景的模型（[音乐视频舞台](music-video-stage.zh-CN.md)），以及这些模型的材质的着色器（[着色器程序](shader-program.zh-CN.md)），并跟着歌曲的音频播放各时间轴：每一帧在播放位置求值每条轨道，并按引擎的方式应用动画 clip 的曲线。
+Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放一首歌的 3D 音乐视频。对一个视频，它读取数据，加载表演者的模型（[服装模型](costume.zh-CN.md)）、舞台及其布景的模型（[音乐视频舞台](music-video-stage.zh-CN.md)）、相机前面的装饰（[镜头装饰](music-video-camera-decoration.zh-CN.md)）与荧光棒（[荧光棒](music-video-penlight.zh-CN.md)），以及这些模型的材质的着色器（[着色器程序](shader-program.zh-CN.md)），并跟着歌曲的音频播放各时间轴：每一帧在播放位置求值每条轨道，并按引擎的方式应用动画 clip 的曲线。
 
 游戏把一个视频放在若干资源包里，各按名称加载（`Sekai.AssetBundleNames`）。视频 `id` 的数据是资源包 `live_pv/mv_data/<id>` 中的资产 `data`，它的每条时间轴是某个资源包 `live_pv/timeline/<id>/<part>` 中的资产 `timeline`。part 有 `character`、`camera`、`light`、`stage`、`effect` 与 `penlight`；cut-in（游戏在另一个视频播放期间显示的视频）还有 `cutin`。ID 写成四位数字，cut-in 写成六位；一首歌的主视频以这首歌的 ID 为 ID。某个 part 没有资源包的视频，播放视频 `0001` 的那个 part。
 

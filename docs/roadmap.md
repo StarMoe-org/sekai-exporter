@@ -102,6 +102,8 @@ This page lists every part of the exporter with its state, so that anyone can se
 | `music-video-data` | Done | [Music videos](spec/music-video.md#music-video-data) |
 | `music-video-timeline` | Done | [Music videos](spec/music-video.md#music-video-timeline); the timeline of the `effect` part needs a form of its own |
 | `music-video-stage`: the stages and stage decorations | Done | [Music video stages](spec/music-video-stage.md). Lens flares and text objects of a stage are not part of version 1 |
+| `music-video-camera-decoration`: the decorations in front of the camera | Done | [Music video camera decorations](spec/music-video-camera-decoration.md). Texts, particles and animator controllers are not part of version 1 |
+| `music-video-penlight`: the penlights of the audience | Done | [Music video penlights](spec/music-video-penlight.md) |
 | `shader-program` | Done | [Shader program](spec/shader-program.md). Every shader a container lists, behind the feature `shader` |
 | Clip binaries | Done | [Clip binaries](spec/clip-binaries.md) |
 

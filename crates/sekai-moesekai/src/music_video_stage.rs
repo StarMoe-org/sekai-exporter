@@ -1,6 +1,12 @@
-//! The stages of the music videos.
+//! The models of the music videos: their stages and stage decorations, camera decorations and
+//! penlights, each a prefab the game loads by name.
 //!
-//! [`MusicVideoStage`] produces the `music-video-stage` form, specified in `docs/spec/music-video-stage.md`.
+//! [`MusicVideoStage`] produces the `music-video-stage` form, specified in
+//! `docs/spec/music-video-stage.md`, [`MusicVideoCameraDecoration`] the
+//! `music-video-camera-decoration` form, specified in `docs/spec/music-video-camera-decoration.md`,
+//! and [`MusicVideoPenlight`] the `music-video-penlight` form, specified in
+//! `docs/spec/music-video-penlight.md`. The three write a prefab alike and differ in the scripts
+//! they list and in the choices of their model files.
 
 use std::collections::BTreeMap;
 
@@ -33,15 +39,103 @@ const STAGE_SCRIPTS: &[&str] = &[
     "Assembly-CSharp/Sekai.Rendering.PlanarReflection",
     "Assembly-CSharp/Sekai.Rendering.WaterSurfaceController",
 ];
+/// The script a camera decoration of a music video has, besides those of a stage.
+const CAMERA_DECORATION_SCRIPT: &str = "Assembly-CSharp/Sekai.CameraDecoration";
+/// The script of the penlights that the music video player runs.
+const PENLIGHT_SCRIPT: &str = "Assembly-CSharp/Sekai.Live.PenlightParameter";
 /// The keys of a node that say where its renderer stands among the transparent renderers, each
 /// with the field of the renderer it holds. A key is written when its value is not 0.
 const SORTING_KEYS: [(&str, &str); 2] = [
     ("sortingLayer", "m_SortingLayer"),
     ("sortingOrder", "m_SortingOrder"),
 ];
-/// The memory of converting a stage and encoding its textures, which is known only once its
-/// objects are read: a few dozen textures of up to 2048 × 2048 with their working copies.
-const STAGE_MEMORY: u64 = 768 << 20;
+/// The memory of converting a model and encoding its textures, which is known only once its
+/// objects are read: a few dozen textures of up to 2048 × 2048 with their working copies, or a
+/// mesh of a few hundred thousand vertices.
+const MODEL_MEMORY: u64 = 768 << 20;
+
+/// How a form of this module writes the prefab of its root.
+struct ModelForm {
+    /// The scripts its component document lists.
+    scripts: &'static [&'static [&'static str]],
+    /// Whether an animator that names a controller is written with the key `animatorController`.
+    /// Otherwise it fails the asset as unsupported.
+    controllers: bool,
+    /// Whether the vertex channels that glTF's attribute of their kind cannot hold are written as
+    /// attributes of the application.
+    custom_attributes: bool,
+}
+
+/// The stages and their decorations.
+const STAGE: ModelForm = ModelForm {
+    scripts: &[STAGE_SCRIPTS],
+    controllers: false,
+    custom_attributes: false,
+};
+
+/// The camera decorations: the scripts of a stage and their own, and the choices that keep
+/// their model files valid glTF.
+const CAMERA_DECORATION: ModelForm = ModelForm {
+    scripts: &[STAGE_SCRIPTS, &[CAMERA_DECORATION_SCRIPT]],
+    controllers: true,
+    custom_attributes: true,
+};
+
+/// The penlights, whose normals are offsets and some of whose meshes store texture coordinates
+/// of four components.
+const PENLIGHT: ModelForm = ModelForm {
+    scripts: &[&[PENLIGHT_SCRIPT]],
+    controllers: true,
+    custom_attributes: true,
+};
+
+impl ModelForm {
+    /// The asset of the prefab `root`: its model file, its component document when it has listed
+    /// scripts, and its images.
+    fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
+        let prefab = Prefab::read(root, cx)?;
+        let nodes = ModelNodes {
+            prefab: &prefab,
+            controllers: self.controllers,
+        };
+        let config = ModelConfig {
+            node_keys: Some(&nodes),
+            material_keys: None,
+            // A decoration may hold a mesh the artists emptied, which the engine draws nothing
+            // for.
+            skip_empty_meshes: true,
+            engine_mesh_materials: true,
+            custom_attributes: self.custom_attributes,
+        };
+        let model = model_file(&prefab, &config, cx)?;
+        let components = component_document(&prefab, |c| self.is_listed(c), cx)?
+            .map(|document| {
+                document
+                    .to_bytes()
+                    .map_err(|e| malformed(format!("the components cannot be written: {e}")))
+            })
+            .transpose()?;
+        let mut members = vec![file("model", "glb", model.glb)];
+        members.extend(components.map(|bytes| file("components", "json", bytes)));
+        members.extend(model.images);
+        Ok(Some(Asset { members }))
+    }
+
+    /// Whether the component document lists `component`.
+    fn is_listed(&self, component: &Object) -> bool {
+        component
+            .script
+            .as_deref()
+            .is_some_and(|script| self.scripts.iter().any(|scripts| scripts.contains(&script)))
+    }
+}
+
+fn model_cost() -> Cost {
+    Cost {
+        class: CostClass::Heavy,
+        memory: MODEL_MEMORY,
+    }
+}
 
 /// A stage of the music videos, or a decoration of one.
 #[derive(Debug, Clone, Copy, Default)]
@@ -70,54 +164,94 @@ impl Converter for MusicVideoStage {
     }
 
     fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
-        let prefab = Prefab::read(root, cx)?;
-        let nodes = StageNodes { prefab: &prefab };
-        let config = ModelConfig {
-            node_keys: Some(&nodes),
-            material_keys: None,
-            // A decoration may hold a mesh the artists emptied, which the engine draws nothing
-            // for.
-            skip_empty_meshes: true,
-            engine_mesh_materials: true,
-            custom_attributes: false,
-        };
-        let model = model_file(&prefab, &config, cx)?;
-        let components = component_document(&prefab, is_listed, cx)?
-            .map(|document| {
-                document
-                    .to_bytes()
-                    .map_err(|e| malformed(format!("the components cannot be written: {e}")))
-            })
-            .transpose()?;
-        let mut members = vec![file("model", "glb", model.glb)];
-        members.extend(components.map(|bytes| file("components", "json", bytes)));
-        members.extend(model.images);
-        Ok(Some(Asset { members }))
+        STAGE.convert(root, cx)
     }
 
     fn cost(&self, _root: ObjectId, _object: &ObjectIndex, _cx: &dyn Context) -> Cost {
-        Cost {
-            class: CostClass::Heavy,
-            memory: STAGE_MEMORY,
-        }
+        model_cost()
     }
 }
 
-/// Whether the component document of a stage lists `component`.
-fn is_listed(component: &Object) -> bool {
-    component
-        .script
-        .as_deref()
-        .is_some_and(|script| STAGE_SCRIPTS.contains(&script))
+/// The camera decoration of a music video: the model the game puts in front of its main camera.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MusicVideoCameraDecoration;
+
+impl Converter for MusicVideoCameraDecoration {
+    fn name(&self) -> &'static str {
+        "music-video-camera-decoration"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn encoders(&self) -> sekai_convert::Encoders {
+        sekai_convert::Encoders::IMAGE
+    }
+
+    fn is_root(
+        &self,
+        object: &ObjectIndex,
+        script: Option<&str>,
+        container_paths: &[String],
+    ) -> bool {
+        roots::music_video_camera_decoration(object, script, container_paths)
+    }
+
+    fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
+        CAMERA_DECORATION.convert(root, cx)
+    }
+
+    fn cost(&self, _root: ObjectId, _object: &ObjectIndex, _cx: &dyn Context) -> Cost {
+        model_cost()
+    }
 }
 
-/// The keys of the nodes of a stage: what the player reads of a game object and its renderer
+/// The penlights of a music video: the audience's sticks of light, as one mesh.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MusicVideoPenlight;
+
+impl Converter for MusicVideoPenlight {
+    fn name(&self) -> &'static str {
+        "music-video-penlight"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn encoders(&self) -> sekai_convert::Encoders {
+        sekai_convert::Encoders::IMAGE
+    }
+
+    fn is_root(
+        &self,
+        object: &ObjectIndex,
+        script: Option<&str>,
+        container_paths: &[String],
+    ) -> bool {
+        roots::music_video_penlight(object, script, container_paths)
+    }
+
+    fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
+        PENLIGHT.convert(root, cx)
+    }
+
+    fn cost(&self, _root: ObjectId, _object: &ObjectIndex, _cx: &dyn Context) -> Cost {
+        model_cost()
+    }
+}
+
+/// The keys of the nodes of a model: what the player reads of a game object and its renderer
 /// that a model file does not say.
-struct StageNodes<'a> {
+struct ModelNodes<'a> {
     prefab: &'a Prefab,
+    /// Whether an animator that names a controller is written with `animatorController`, rather
+    /// than failing the asset.
+    controllers: bool,
 }
 
-impl NodeKeys for StageNodes<'_> {
+impl NodeKeys for ModelNodes<'_> {
     fn keys(
         &self,
         object: ObjectId,
@@ -131,9 +265,12 @@ impl NodeKeys for StageNodes<'_> {
         let components = node.components();
         if let Some(animator) = components.iter().find(|c| c.class_id == ANIMATOR) {
             if reference(&animator.fields, "m_Controller")?.path_id != 0 {
-                return Err(unsupported(
-                    "an animator has a controller, which the form does not carry",
-                ));
+                if !self.controllers {
+                    return Err(unsupported(
+                        "an animator has a controller, which the form does not carry",
+                    ));
+                }
+                keys.insert("animatorController".to_owned(), json!(true));
             }
             keys.insert("animator".to_owned(), json!(true));
         }

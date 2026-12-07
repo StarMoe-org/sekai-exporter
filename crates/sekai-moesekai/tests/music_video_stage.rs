@@ -1,4 +1,5 @@
-//! The `music-video-stage` form on objects built in memory.
+//! The `music-video-stage`, `music-video-camera-decoration` and `music-video-penlight` forms on
+//! objects built in memory.
 
 #![cfg(feature = "music-video")]
 
@@ -6,7 +7,9 @@ use sekai_convert::{
     Asset, Chunk, Content, Context, ConvertError, Converter, EngineObject, Object, ObjectId,
     ObjectIndex, PPtr, Value,
 };
-use sekai_moesekai::music_video_stage::MusicVideoStage;
+use sekai_moesekai::music_video_stage::{
+    MusicVideoCameraDecoration, MusicVideoPenlight, MusicVideoStage,
+};
 use sekai_moesekai::roots;
 use serde_json::{Value as Json, json};
 
@@ -778,4 +781,338 @@ fn roots_are_the_prefabs_the_game_loads_of_a_stage_and_of_a_decoration() {
         None,
         &[format!("{base}/stage/0001/stage.prefab")]
     ));
+}
+
+const CAMERA_DECORATION: &str = "Assembly-CSharp/Sekai.CameraDecoration";
+const PENLIGHT_PARAMETER: &str = "Assembly-CSharp/Sekai.Live.PenlightParameter";
+const PENLIGHT_COLOR: &str = "Assembly-CSharp/Sekai.Live.PenlightColor";
+const PENLIGHT_ANIMATION_KEY: &str = "Assembly-CSharp/Sekai.Live.PenlightAnimationKey";
+
+/// The asset of `root` in `bundle` as `converter` writes it.
+fn convert_with(converter: &dyn Converter, bundle: &Bundle) -> Result<Asset, ConvertError> {
+    Ok(converter.convert(id(1), bundle)?.expect("an asset"))
+}
+
+fn roles(asset: &Asset) -> Vec<&str> {
+    asset.members.iter().map(|m| m.role.as_str()).collect()
+}
+
+/// The component document of `asset`.
+fn components(asset: &Asset) -> Json {
+    serde_json::from_slice(&file(asset, "components")).unwrap()
+}
+
+/// The stage of [`stage`] as a camera decoration, whose root also has the script the game adds to
+/// a camera decoration.
+fn camera_decoration() -> Bundle {
+    let mut bundle = stage();
+    bundle.set(
+        1,
+        "m_Component",
+        list([2, 40, 41, 44].map(|c| s(vec![("component", r(c))])).into()),
+    );
+    bundle.0.push(behaviour(44, 1, CAMERA_DECORATION, vec![]));
+    bundle
+}
+
+/// `mesh` with every normal `(0, length, 0)`.
+fn with_normals(mut mesh: Object, length: f32) -> Object {
+    let Value::Struct(fields) = &mut mesh.fields else {
+        panic!("not a structure")
+    };
+    let (_, vertex_data) = fields
+        .iter_mut()
+        .find(|(n, _)| n == "m_VertexData")
+        .expect("the mesh has vertex data");
+    let Value::Struct(vertex_data) = vertex_data else {
+        panic!("not a structure")
+    };
+    let (_, Value::Bytes(bytes)) = vertex_data
+        .iter_mut()
+        .find(|(n, _)| n == "m_DataSize")
+        .expect("the vertices have data")
+    else {
+        panic!("not bytes")
+    };
+    for vertex in bytes.chunks_mut(48) {
+        vertex[16..20].copy_from_slice(&length.to_le_bytes());
+    }
+    mesh
+}
+
+/// Penlights: `penlight` › (`Color_00`, `Anim_00`). The root draws a mesh whose normals are a
+/// tenth of a unit long and has the parameters of the penlights, which name the colour and the
+/// animation key of its children; each child has an animator.
+fn penlight() -> Bundle {
+    Bundle(vec![
+        game_object(1, "penlight", &[2, 10, 11, 41]),
+        transform(2, 1, [0.0; 3], &[4, 6]),
+        game_object(3, "Color_00", &[4, 40, 42]),
+        transform(4, 3, [0.0; 3], &[]),
+        game_object(5, "Anim_00", &[6, 43, 44]),
+        transform(6, 5, [0.0; 3], &[]),
+        mesh_filter(10, 1, 30),
+        mesh_renderer(11, 1, &[31]),
+        with_normals(mesh(30, "penlight", 3), 0.1),
+        material(31, "penlight_mat", 33),
+        object(
+            32,
+            48,
+            "Shader",
+            None,
+            s(vec![(
+                "m_ParsedForm",
+                s(vec![(
+                    "m_Name",
+                    text("Sekai/Live/Brightness/FixedPenlight"),
+                )]),
+            )]),
+        ),
+        texture(33, "penlight_base"),
+        animator(40, 3),
+        behaviour(
+            41,
+            1,
+            PENLIGHT_PARAMETER,
+            vec![
+                ("viewThreshold", f(1.0)),
+                ("penlightColors", list(vec![r(42)])),
+                ("animationKeys", list(vec![r(43)])),
+            ],
+        ),
+        behaviour(42, 3, PENLIGHT_COLOR, vec![("weight", f(0.0))]),
+        behaviour(43, 5, PENLIGHT_ANIMATION_KEY, vec![("weight", f(0.0))]),
+        animator(44, 5),
+    ])
+}
+
+/// An animator of `owner` without a controller.
+fn animator(path_id: i64, owner: i64) -> Object {
+    object(
+        path_id,
+        95,
+        "Animator",
+        None,
+        s(vec![
+            ("m_GameObject", r(owner)),
+            ("m_Enabled", u(1)),
+            ("m_Avatar", r(0)),
+            ("m_Controller", r(0)),
+        ]),
+    )
+}
+
+/// The names of the attributes of the first primitive of a model file.
+fn attributes(model: &Json) -> Vec<String> {
+    model["meshes"][0]["primitives"][0]["attributes"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_camera_decoration_lists_the_scripts_of_a_stage_and_its_own() {
+    let asset = convert_with(&MusicVideoCameraDecoration, &camera_decoration()).unwrap();
+    assert_eq!(roles(&asset), ["model", "components", "texture/0"]);
+    let doc = components(&asset);
+    let listed: Vec<(&str, &str)> = doc["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["script"].as_str().unwrap(), c["node"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (SHADER_PROPERTY_GROUP, ""),
+            (CAMERA_DECORATION, ""),
+            (SHADER_PROPERTY, "floor"),
+        ]
+    );
+    assert_eq!(doc["components"][1]["fields"], json!({}));
+    assert_eq!(
+        doc["components"][0]["fields"]["properties"],
+        json!([{ "$ref": { "component": 2 } }])
+    );
+    // A stage does not list the script of a camera decoration.
+    let stage = convert(&camera_decoration()).unwrap();
+    assert_eq!(
+        components(&stage)["components"].as_array().map(Vec::len),
+        Some(2)
+    );
+}
+
+#[test]
+fn a_camera_decoration_has_the_node_keys_of_a_stage() {
+    let model = model(&convert_with(&MusicVideoCameraDecoration, &camera_decoration()).unwrap());
+    assert_eq!(node(&model, "stage")["extras"], json!({ "animator": true }));
+    assert_eq!(
+        node(&model, "beam")["extras"],
+        json!({ "bounds": { "center": [-1.0, 2.0, 3.0], "extent": [4.0, 5.0, 6.0] } })
+    );
+}
+
+#[test]
+fn an_animator_with_a_controller_is_recorded_by_a_camera_decoration_and_by_penlights() {
+    let mut decoration = camera_decoration();
+    decoration.set(40, "m_Controller", r(60));
+    let decorated = model(&convert_with(&MusicVideoCameraDecoration, &decoration).unwrap());
+    assert_eq!(
+        node(&decorated, "stage")["extras"],
+        json!({ "animator": true, "animatorController": true })
+    );
+    let mut penlights = penlight();
+    penlights
+        .0
+        .push(object(60, 91, "AnimatorController", None, s(vec![])));
+    penlights.set(40, "m_Controller", r(60));
+    let lit = model(&convert_with(&MusicVideoPenlight, &penlights).unwrap());
+    assert_eq!(
+        node(&lit, "Color_00")["extras"],
+        json!({ "animator": true, "animatorController": true })
+    );
+    assert_eq!(node(&lit, "Anim_00")["extras"], json!({ "animator": true }));
+    // A stage still fails.
+    assert_eq!(
+        convert(&decoration).expect_err("an error").code,
+        "unsupported"
+    );
+}
+
+#[test]
+fn penlights_list_their_parameters_alone() {
+    let asset = convert_with(&MusicVideoPenlight, &penlight()).unwrap();
+    assert_eq!(roles(&asset), ["model", "components", "texture/0"]);
+    assert_eq!(
+        components(&asset),
+        json!({
+            "format": "components",
+            "version": 1,
+            "components": [{
+                "class": "MonoBehaviour",
+                "script": PENLIGHT_PARAMETER,
+                "node": "",
+                "enabled": true,
+                "fields": {
+                    "viewThreshold": 1.0,
+                    "penlightColors": [{ "$ref": { "node": "Color_00", "class": "MonoBehaviour" } }],
+                    "animationKeys": [{ "$ref": { "node": "Anim_00", "class": "MonoBehaviour" } }]
+                }
+            }]
+        })
+    );
+    let model = model(&asset);
+    assert_eq!(node(&model, "penlight").get("extras"), None);
+    assert_eq!(
+        model["materials"][0]["extras"]["unity"]["shader"],
+        "Sekai/Live/Brightness/FixedPenlight"
+    );
+}
+
+#[test]
+fn normals_that_are_not_of_unit_length_are_written_apart_by_the_new_forms_only() {
+    let lit = model(&convert_with(&MusicVideoPenlight, &penlight()).unwrap());
+    assert_eq!(
+        attributes(&lit),
+        ["POSITION", "TANGENT", "TEXCOORD_0", "_NORMAL"]
+    );
+    let mut decoration = camera_decoration();
+    decoration.0.retain(|o| o.id.path_id != 30);
+    decoration
+        .0
+        .push(with_normals(mesh(30, "floor_mesh", 3), 0.1));
+    let model_of =
+        |converter: &dyn Converter| model(&convert_with(converter, &decoration).unwrap());
+    assert_eq!(
+        attributes(&model_of(&MusicVideoCameraDecoration)),
+        ["POSITION", "TANGENT", "TEXCOORD_0", "_NORMAL"]
+    );
+    // The stage form writes the same mesh as before.
+    assert_eq!(
+        attributes(&model_of(&MusicVideoStage)),
+        ["NORMAL", "POSITION", "TANGENT", "TEXCOORD_0"]
+    );
+    // Normals of unit length are `NORMAL` in every form.
+    let unit = model(&convert_with(&MusicVideoPenlight, &stage()).unwrap());
+    assert_eq!(
+        attributes(&unit),
+        ["NORMAL", "POSITION", "TANGENT", "TEXCOORD_0"]
+    );
+}
+
+#[test]
+fn empty_penlights_are_one_node() {
+    let bundle = Bundle(vec![
+        game_object(1, "penlight", &[2]),
+        transform(2, 1, [0.0; 3], &[]),
+    ]);
+    let asset = convert_with(&MusicVideoPenlight, &bundle).unwrap();
+    assert_eq!(roles(&asset), ["model"]);
+    let model = model(&asset);
+    let nodes = model["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0]["name"], "penlight");
+    assert_eq!(nodes[0].get("mesh"), None);
+    assert_eq!(model.get("meshes"), None);
+}
+
+#[test]
+fn the_same_penlights_give_the_same_bytes() {
+    let first = convert_with(&MusicVideoPenlight, &penlight()).unwrap();
+    let second = convert_with(&MusicVideoPenlight, &penlight()).unwrap();
+    assert_eq!(file(&first, "model"), file(&second, "model"));
+    assert_eq!(file(&first, "components"), file(&second, "components"));
+}
+
+#[test]
+fn roots_are_the_prefabs_the_game_loads_of_a_camera_decoration_and_of_penlights() {
+    let base = "assets/sekai/assetbundle/resources/ondemand/live_pv/model";
+    let decoration =
+        |path: &str| roots::music_video_camera_decoration(&index(1), None, &[path.to_owned()]);
+    assert!(decoration(&format!(
+        "{base}/camera_decoration/0008/decoration.prefab"
+    )));
+    assert!(decoration(&format!(
+        "{base}/camera_decoration/104240/Decoration.prefab"
+    )));
+    // The other prefabs of the same bundles, and a prefab of the same name in a subdirectory.
+    assert!(!decoration(&format!(
+        "{base}/camera_decoration/0024/dessolve_024.prefab"
+    )));
+    assert!(!decoration(&format!(
+        "{base}/camera_decoration/0024/text_024.prefab"
+    )));
+    assert!(!decoration(&format!(
+        "{base}/camera_decoration/0641/decoration_sub.prefab"
+    )));
+    assert!(!decoration(&format!(
+        "{base}/camera_decoration/102370/old/decoration.prefab"
+    )));
+    // The decorations of stages are another form.
+    assert!(!decoration(&format!(
+        "{base}/stage_decoration/0600/decoration.prefab"
+    )));
+    let penlight = |path: &str| roots::music_video_penlight(&index(1), None, &[path.to_owned()]);
+    assert!(penlight(&format!("{base}/penlight/0001/penlight.prefab")));
+    assert!(penlight(&format!("{base}/penlight/1000/penlight.prefab")));
+    assert!(!penlight(&format!(
+        "{base}/penlight/0550/penlight_00.prefab"
+    )));
+    assert!(!penlight(&format!("{base}/penlight/0550/penlight_1.fbx")));
+    assert!(!penlight(&format!(
+        "{base}/penlight/0010/models/ef_penlight_model.fbx"
+    )));
+    // Only game objects.
+    let prefab = format!("{base}/penlight/0001/penlight.prefab");
+    assert!(!roots::music_video_penlight(&index(4), None, &[prefab]));
+    let prefab = format!("{base}/camera_decoration/0008/decoration.prefab");
+    assert!(!roots::music_video_camera_decoration(
+        &index(4),
+        None,
+        &[prefab.clone()]
+    ));
+    // Neither is a root of the stage form.
+    assert!(!roots::music_video_stage(&index(1), None, &[prefab]));
 }

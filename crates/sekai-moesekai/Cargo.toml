@@ -42,6 +42,7 @@ costume = [
 music-video = [
     "sekai-convert/model",
     "sekai-convert/animation",
+    "dep:sekai-format",
     "dep:serde_json",
     "dep:sha2",
     "dep:base64",

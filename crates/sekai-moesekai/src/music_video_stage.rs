@@ -27,7 +27,7 @@ const ANIMATOR: i32 = 95;
 const SKINNED_MESH_RENDERER: i32 = 137;
 
 /// The scripts of a stage that the music video player runs or reads.
-const STAGE_SCRIPTS: &[&str] = &[
+pub(crate) const STAGE_SCRIPTS: &[&str] = &[
     "Assembly-CSharp/Sekai.Core.ShaderProperty",
     "Assembly-CSharp/Sekai.Core.ShaderPropertyGroup",
     "Assembly-CSharp/Sekai.Core.ShaderPropertyControlGroup",
@@ -275,22 +275,35 @@ impl NodeKeys for ModelNodes<'_> {
             }
             keys.insert("animator".to_owned(), json!(true));
         }
-        let renderer = components
-            .iter()
-            .find(|c| matches!(c.class_id, MESH_RENDERER | SKINNED_MESH_RENDERER));
-        if let Some(renderer) = renderer {
-            for (key, stored) in SORTING_KEYS {
-                let value = integer(&renderer.fields, stored)?;
-                if value != 0 {
-                    keys.insert(key.to_owned(), json!(value));
-                }
-            }
-            if let Some(bounds) = stored_bounds(renderer, node, self.prefab, cx)? {
-                keys.insert("bounds".to_owned(), bounds);
-            }
-        }
+        renderer_keys(node, self.prefab, cx, &mut keys)?;
         Ok(keys)
     }
+}
+
+/// Adds the keys of the renderer of `node`, a game object of `prefab`, to `keys`: where it stands
+/// among the transparent renderers, and the box it stores for its posed mesh.
+pub(crate) fn renderer_keys(
+    node: &Node,
+    prefab: &Prefab,
+    cx: &dyn Context,
+    keys: &mut BTreeMap<String, Json>,
+) -> Result<(), ConvertError> {
+    let renderer = node
+        .components()
+        .iter()
+        .find(|c| matches!(c.class_id, MESH_RENDERER | SKINNED_MESH_RENDERER));
+    if let Some(renderer) = renderer {
+        for (key, stored) in SORTING_KEYS {
+            let value = integer(&renderer.fields, stored)?;
+            if value != 0 {
+                keys.insert(key.to_owned(), json!(value));
+            }
+        }
+        if let Some(bounds) = stored_bounds(renderer, node, prefab, cx)? {
+            keys.insert("bounds".to_owned(), bounds);
+        }
+    }
+    Ok(())
 }
 
 /// The box a skinned renderer of `node` stores for its posed mesh, in the frame of the model
@@ -333,28 +346,28 @@ fn stored_bounds(
     Ok(Some(json!({ "center": [-x, y, z], "extent": extent })))
 }
 
-fn malformed(message: impl Into<String>) -> ConvertError {
+pub(crate) fn malformed(message: impl Into<String>) -> ConvertError {
     ConvertError::new("malformed", message)
 }
 
-fn unsupported(message: impl Into<String>) -> ConvertError {
+pub(crate) fn unsupported(message: impl Into<String>) -> ConvertError {
     ConvertError::new("unsupported", message)
 }
 
-fn reference(value: &Value, name: &str) -> Result<PPtr, ConvertError> {
+pub(crate) fn reference(value: &Value, name: &str) -> Result<PPtr, ConvertError> {
     field(value, name)?
         .as_pptr()
         .ok_or_else(|| malformed(format!("{name} is not a reference")))
 }
 
-fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, ConvertError> {
+pub(crate) fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, ConvertError> {
     value
         .get(name)
         .ok_or_else(|| malformed(format!("{name} is missing")))
 }
 
 /// A boolean stored as `bool` or as a byte.
-fn flag(value: &Value, name: &str) -> Result<bool, ConvertError> {
+pub(crate) fn flag(value: &Value, name: &str) -> Result<bool, ConvertError> {
     let stored = field(value, name)?;
     stored
         .as_bool()
@@ -362,7 +375,7 @@ fn flag(value: &Value, name: &str) -> Result<bool, ConvertError> {
         .ok_or_else(|| malformed(format!("{name} is not a boolean")))
 }
 
-fn integer(value: &Value, name: &str) -> Result<i64, ConvertError> {
+pub(crate) fn integer(value: &Value, name: &str) -> Result<i64, ConvertError> {
     field(value, name)?
         .as_i64()
         .ok_or_else(|| malformed(format!("{name} is not an integer")))
@@ -382,7 +395,7 @@ fn vector(value: &Value, name: &str) -> Result<[f32; 3], ConvertError> {
     Ok(out)
 }
 
-fn file(role: &str, extension: &str, bytes: Vec<u8>) -> Member {
+pub(crate) fn file(role: &str, extension: &str, bytes: Vec<u8>) -> Member {
     Member {
         role: role.into(),
         content: Content::File {

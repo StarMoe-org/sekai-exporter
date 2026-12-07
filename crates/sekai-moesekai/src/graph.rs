@@ -64,61 +64,118 @@ impl GraphDocument {
     /// The asset whose root is `root`: the document, then the members of its objects in object
     /// order, then the byte payloads in the order the document first names them.
     pub(crate) fn asset(&self, root: ObjectId, cx: &dyn Context) -> Result<Asset, ConvertError> {
-        let objects = reachable(root, cx)?;
-        let positions = objects
-            .iter()
-            .enumerate()
-            .map(|(n, object)| (object.id, n))
-            .collect();
-        let mut writer = Writer {
-            cx,
-            media: self.media,
-            positions,
-            out: String::new(),
-            members: Vec::new(),
-            payloads: Vec::new(),
-            named: HashSet::new(),
-        };
-        writer.document(self, &objects)?;
-        let Writer {
-            out,
-            members,
-            payloads,
-            ..
-        } = writer;
-        let document = file_member(self.role.into(), "json", out.into_bytes());
-        let members = std::iter::once(document).chain(members).chain(payloads);
+        let mut walk = Walk::default();
+        walk.add(root);
+        walk.run(cx, &mut |_| Ok(None))?;
+        let mut payloads = Payloads::default();
+        let (document, members) = self.write(&walk, &mut payloads, cx)?;
+        let members = std::iter::once(document)
+            .chain(members)
+            .chain(payloads.members);
         Ok(Asset {
             members: members.collect(),
         })
+    }
+
+    /// The document of the objects `walk` lists, and the members of its objects in object order.
+    /// The byte payloads too large to write inline join `payloads`.
+    pub(crate) fn write(
+        &self,
+        walk: &Walk,
+        payloads: &mut Payloads,
+        cx: &dyn Context,
+    ) -> Result<(Member, Vec<Member>), ConvertError> {
+        let mut writer = Writer {
+            cx,
+            media: self.media,
+            positions: &walk.positions,
+            bound: &walk.bound,
+            out: String::new(),
+            members: Vec::new(),
+            payloads,
+        };
+        writer.document(self, &walk.objects)?;
+        let Writer { out, members, .. } = writer;
+        let document = file_member(self.role.into(), "json", out.into_bytes());
+        Ok((document, members))
+    }
+}
+
+/// The walk of a document: starting at the objects added to it, each object it reaches, once, in
+/// the order references to them are first met, reading the objects in that order and their fields
+/// in stored order.
+#[derive(Default)]
+pub(crate) struct Walk {
+    /// Every object met, in the order first met.
+    order: Vec<ObjectId>,
+    met: HashSet<ObjectId>,
+    /// How many objects of `order` are read.
+    read: usize,
+    /// The objects the document lists, in order.
+    objects: Vec<Object>,
+    /// The position of each of `objects`.
+    positions: HashMap<ObjectId, usize>,
+    /// The objects the walk met but does not list, each with the JSON a reference to it is
+    /// written as, after `"$ref":`.
+    bound: HashMap<ObjectId, String>,
+}
+
+impl Walk {
+    /// Adds `id` at the end of the walk, unless the walk has met it already.
+    pub(crate) fn add(&mut self, id: ObjectId) {
+        if self.met.insert(id) {
+            self.order.push(id);
+        }
+    }
+
+    /// Reads on until every object met is read. `bound` says of each object as it is read
+    /// whether the document lists it: `None` when it does, and the walk then reads on from it;
+    /// otherwise the JSON a reference to it is written as, and the walk does not read on.
+    pub(crate) fn run(
+        &mut self,
+        cx: &dyn Context,
+        bound: &mut dyn FnMut(&Object) -> Result<Option<String>, ConvertError>,
+    ) -> Result<(), ConvertError> {
+        while let Some(&id) = self.order.get(self.read) {
+            self.read += 1;
+            let object = cx.object(id)?;
+            if let Some(reference) = bound(&object)? {
+                self.bound.insert(id, reference);
+                continue;
+            }
+            if !is_listed_by_name(object.class_id) {
+                let mut references = Vec::new();
+                collect_references(&object.fields, &mut references);
+                for reference in references {
+                    if cx.engine_object(id, reference)?.is_some() {
+                        continue;
+                    }
+                    if let Some(target) = cx.resolve(id, reference)? {
+                        self.add(target);
+                    }
+                }
+            }
+            self.positions.insert(id, self.objects.len());
+            self.objects.push(object);
+        }
+        Ok(())
+    }
+
+    /// The position of `id` in the document, when it lists it.
+    #[cfg(feature = "music-video")]
+    pub(crate) fn position(&self, id: ObjectId) -> Option<usize> {
+        self.positions.get(&id).copied()
     }
 }
 
 /// The objects the walk reaches from `root`: the root first, then each object in the order its
 /// first reference is met, reading the objects in that order and their fields in stored order.
+#[cfg(feature = "episode")]
 pub(crate) fn reachable(root: ObjectId, cx: &dyn Context) -> Result<Vec<Object>, ConvertError> {
-    let mut order = vec![root];
-    let mut listed = HashSet::from([root]);
-    let mut objects = Vec::new();
-    while let Some(&id) = order.get(objects.len()) {
-        let object = cx.object(id)?;
-        if !is_listed_by_name(object.class_id) {
-            let mut references = Vec::new();
-            collect_references(&object.fields, &mut references);
-            for reference in references {
-                if cx.engine_object(id, reference)?.is_some() {
-                    continue;
-                }
-                if let Some(target) = cx.resolve(id, reference)?
-                    && listed.insert(target)
-                {
-                    order.push(target);
-                }
-            }
-        }
-        objects.push(object);
-    }
-    Ok(objects)
+    let mut walk = Walk::default();
+    walk.add(root);
+    walk.run(cx, &mut |_| Ok(None))?;
+    Ok(walk.objects)
 }
 
 /// Whether an object of class `class_id` is listed by its name alone, without its fields and
@@ -145,19 +202,71 @@ fn collect_references(value: &Value, references: &mut Vec<PPtr>) {
     }
 }
 
+/// The byte payloads of an asset too large to write inline, as members named by their hash.
+#[derive(Default)]
+pub(crate) struct Payloads {
+    /// The members, in the order the documents first name them.
+    pub(crate) members: Vec<Member>,
+    /// The hashes of `members`.
+    named: HashSet<[u8; 32]>,
+}
+
+/// Bytes as a document names them: inline up to [`INLINE_BYTES`], else by the member that holds
+/// them.
+pub(crate) struct Payload {
+    pub(crate) size: usize,
+    /// The SHA-256 in lower-case hexadecimal.
+    pub(crate) sha256: String,
+    pub(crate) place: Place,
+}
+
+/// Where a document has bytes.
+pub(crate) enum Place {
+    /// Inline, in Base64.
+    Inline(String),
+    /// In the member of this role.
+    Member(String),
+}
+
+impl Payloads {
+    /// How a document names `bytes`, which join the members when they are too large to write
+    /// inline and no document named them before.
+    pub(crate) fn name(&mut self, bytes: &[u8]) -> Payload {
+        let sha256: [u8; 32] = Sha256::digest(bytes).into();
+        let hex: String = sha256.iter().map(|b| format!("{b:02x}")).collect();
+        let size = bytes.len();
+        if size <= INLINE_BYTES {
+            return Payload {
+                size,
+                sha256: hex,
+                place: Place::Inline(STANDARD.encode(bytes)),
+            };
+        }
+        let role = format!("bytes/{hex}");
+        if self.named.insert(sha256) {
+            self.members
+                .push(file_member(role.clone(), "bin", bytes.to_vec()));
+        }
+        Payload {
+            size,
+            sha256: hex,
+            place: Place::Member(role),
+        }
+    }
+}
+
 /// The document being written, with the members it names.
 struct Writer<'c> {
     cx: &'c dyn Context,
     media: Media,
     /// The position of each object in the document.
-    positions: HashMap<ObjectId, usize>,
+    positions: &'c HashMap<ObjectId, usize>,
+    /// What a reference to an object the walk met but the document does not list is written as.
+    bound: &'c HashMap<ObjectId, String>,
     out: String,
     /// The members of the objects, in object order.
     members: Vec<Member>,
-    /// The byte payloads too large to write inline, in the order the document first names them.
-    payloads: Vec<Member>,
-    /// The hashes of `payloads`.
-    named: HashSet<[u8; 32]>,
+    payloads: &'c mut Payloads,
 }
 
 impl Writer<'_> {
@@ -317,6 +426,12 @@ impl Writer<'_> {
             self.out.push_str("null");
             return Ok(());
         };
+        if let Some(bound) = self.bound.get(&target) {
+            self.out.push_str(r#"{"$ref":"#);
+            self.out.push_str(bound);
+            self.out.push('}');
+            return Ok(());
+        }
         let position = self.positions.get(&target).ok_or_else(|| {
             ConvertError::new(
                 "malformed",
@@ -329,20 +444,17 @@ impl Writer<'_> {
 
     /// Writes a byte payload: inline up to [`INLINE_BYTES`], else as a member named by its hash.
     fn payload(&mut self, bytes: &[u8]) {
-        let sha256: [u8; 32] = Sha256::digest(bytes).into();
-        let hex: String = sha256.iter().map(|b| format!("{b:02x}")).collect();
-        let size = bytes.len();
-        self.out
-            .push_str(&format!(r#"{{"$bytes":{{"size":{size},"sha256":"{hex}","#));
-        if size <= INLINE_BYTES {
-            let base64 = STANDARD.encode(bytes);
-            self.out.push_str(&format!(r#""base64":"{base64}"}}}}"#));
-            return;
-        }
-        let role = format!("bytes/{hex}");
-        self.out.push_str(&format!(r#""member":"{role}"}}}}"#));
-        if self.named.insert(sha256) {
-            self.payloads.push(file_member(role, "bin", bytes.to_vec()));
+        let Payload {
+            size,
+            sha256,
+            place,
+        } = self.payloads.name(bytes);
+        self.out.push_str(&format!(
+            r#"{{"$bytes":{{"size":{size},"sha256":"{sha256}","#
+        ));
+        match place {
+            Place::Inline(base64) => self.out.push_str(&format!(r#""base64":"{base64}"}}}}"#)),
+            Place::Member(role) => self.out.push_str(&format!(r#""member":"{role}"}}}}"#)),
         }
     }
 }

@@ -181,7 +181,7 @@ const MUSIC_VIDEO_DATA_DIRECTORY: &str = "/live_pv/mv_data/";
 /// The directory of the bundles of the timelines of the music videos, `<id>/<part>` below it, in
 /// container paths.
 const MUSIC_VIDEO_TIMELINES: &str = "/live_pv/timeline/";
-/// The part of a music video whose timeline belongs to a form of its own.
+/// The part of a music video whose timeline belongs to a form of its own, `music-video-effect`.
 const EFFECT_PART: &str = "effect";
 
 /// The roots of the `music-video-data` form: the data of each music video.
@@ -202,6 +202,15 @@ pub fn music_video_timeline(object: &ObjectIndex, script: Option<&str>, paths: &
         && paths
             .iter()
             .any(|path| timeline_part(path).is_some_and(|part| part != EFFECT_PART))
+}
+
+/// The roots of the `music-video-effect` form: the timeline of the effects of each music video.
+pub fn music_video_effect(object: &ObjectIndex, script: Option<&str>, paths: &[String]) -> bool {
+    object.class_id == MONO_BEHAVIOUR
+        && script == Some(TIMELINE_ASSET)
+        && paths
+            .iter()
+            .any(|path| timeline_part(path).is_some_and(|part| part == EFFECT_PART))
 }
 
 /// The part of a music video whose bundle lists `path`, `<part>` in

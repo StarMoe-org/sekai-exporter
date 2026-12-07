@@ -1,0 +1,170 @@
+# Music video effects
+
+[中文](music-video-effect.zh-CN.md)
+
+The effects of the game's 3D music videos: particles, beams, flashes and the other objects a video shows for a moment, by the timeline of its `effect` part. Converter: `music-video-effect` in `sekai-moesekai` (feature `music-video`).
+
+## 1. Runtime
+
+Moesekai's music video player, which plays the 3D music video of a song in a browser as the game does. The effects of video `id` are the timeline `timeline` of the bundle `live_pv/timeline/<id>/effect`, played with the other [timelines](music-video.md#music-video-timeline) of the video, and the prefabs its clips place, which the same bundle holds (`Sekai.Live.LiveEffectTimelineManager`, `Sekai.Live.TimelineNode`).
+
+A track of effects is a `LiveEffectTrack`. The game binds it by its name, as the other timelines: a track named `MainCamera` to the root of the main camera, `Character<n>` and `Character<n>_insert` to a performer, the name of a decoration of the stage (`StageDecoration<n>`) to that decoration, `SubCamera` to the second camera, and any other track to the node `Effect` that the game makes below the root of the video. The clips of the track do not blend, and start their content at its beginning at their normal speed. The content of a clip, a `LiveEffectClip`, holds in `template` the prefab it places (`prefab`), the node below the bound object it places it under (`parentNodeName`) and an animation clip of its own (`clip`), which may be null. For each clip the game:
+
+- when the timeline is built, instantiates the prefab, sets the random seed of each of its particle systems to 0, turns its renderers off and activates its root, which nearly every prefab of the game stores inactive. An `Animator` of the prefab starts to play its controller then;
+- when the timeline starts, makes the instance a child of the bound object, or of the node `parentNodeName` finds below it, keeping the position, rotation and scale the prefab stores for its root. The first segment of `parentNodeName`, split at `/`, names a node at any depth below the bound object, the first in depth-first order; each later segment names a child of the node before;
+- when the clip starts, turns the renderers on, and simulates each particle system for the time since the clip started before it plays it;
+- at every frame, samples `clip` at the time since the clip started, through the `Animator` of the root of the instance, or else the first one below it, which the game adds to the root when the prefab has none;
+- when the clip ends, turns the renderers off: the effect vanishes at once.
+
+The state of an effect at a time `t` into its clip is therefore that of its particle systems simulated for `t` seconds from their start with the seed 0, and of its clip at `t`. The other tracks of the timeline are group tracks, marker tracks, animation tracks, which the game binds to the node `Effect` and which move nothing there, since that node has no `Animator`, and tracks of game scripts, such as the water surface of a stage (`Sekai.Core.Live.WaterSurfaceTrack`) and the colour of the performers' reflections (`Sekai.Core.Live.CharacterReflectionColorBlendTrack`).
+
+The player does the same with the assets of this form: it binds the tracks as the game does, places the scenes of the model file under their nodes, simulates and draws the particle systems of the component documents with the materials and meshes they name, draws the other renderers with the shader each of their materials names (a [shader program](shader-program.md)), and samples the clips. A material names a shader of the [shader programs](shader-program.md), or one that no program carries (§2), which the player replaces with one of its own.
+
+The form gives the effects of a video as the game stores them. It does not simulate particles, resolve which object a track binds to, or play the timeline.
+
+## 2. Contents
+
+| Role | Content |
+|---|---|
+| `timeline` | The document (below), extension `json` |
+| `model` | The hierarchies of game objects the effects place or name, each a scene of one [model file](model.md). Absent when there are none |
+| `components/<k>` | The components of scene `k` that the player runs or reads, as a [component document](component-documents.md) of version 2. Absent for a scene that has none of them |
+| `texture/<n>` | The `n`th image of the model file, counted from 0, in the form of the `image` member of the [texture form](texture.md) |
+| `clip/<n>` | The animation clip that is object `n` of the document, as a [clip binary](clip-binaries.md), extension `bin` |
+| `image/<n>` | The image of the texture that is object `n` of the document, in the form of the `image` member of the texture form |
+| `bytes/<sha256>` | A byte payload larger than 4096 bytes that the document or a component document names, extension `bin`, as in the [`scenario-prefab`](scenario-prefab.md#2-contents) form |
+
+The `timeline` member comes first, then `model`, then the component documents in the order of their scenes, then the images of the model file in order of `n`, then the clips and images of the document in object order, then the payloads in the order the documents first name them, the timeline first.
+
+### The document
+
+```json
+{ "format": "music-video-effect", "version": 1, "objects": [
+  { "…": "…", "script": "Unity.Timeline/UnityEngine.Timeline.TimelineAsset", "name": "timeline",
+    "fields": { "…": "…", "m_Tracks": [{ "$ref": 2 }] } },
+  { "…": "…", "class": "MonoScript", "class_id": 115, "name": "Unity.Timeline/UnityEngine.Timeline.TimelineAsset" },
+  { "…": "…", "script": "Assembly-CSharp/LiveEffectTrack", "name": "Effect Track",
+    "fields": { "…": "…", "m_Clips": [{ "m_Start": 12.5, "m_Asset": { "$ref": 4 }, "m_Duration": 3, "…": "…" }] } },
+  { "…": "…", "class": "MonoScript", "class_id": 115, "name": "Assembly-CSharp/LiveEffectTrack" },
+  { "…": "…", "script": "Assembly-CSharp/LiveEffectClip",
+    "fields": { "…": "…", "template": { "parentNodeName": "Hip", "prefab": { "$ref": { "scene": 0 } },
+                                        "clip": { "$ref": 6 }, "trackBinding": null } } },
+  { "…": "…", "class": "MonoScript", "class_id": 115, "name": "Assembly-CSharp/LiveEffectClip" },
+  { "…": "…", "class": "AnimationClip", "class_id": 74, "name": "ani_eff_0001_01", "member": "clip/6",
+    "fields": { "…": "…" } }
+] }
+```
+
+The document is written as the [`music-video-timeline`](music-video.md#music-video-timeline) document is, with `format` `"music-video-effect"` and version 1, and with these differences:
+
+- The walk (§3) does not enter the hierarchies of game objects: those are the scenes of the model file. A reference to a game object of the bundle of the timeline, or to a component of one, is written by its scene and its path below the root of the scene, as [component documents](component-documents.md) write paths:
+
+  | Reference to | Written as |
+  |---|---|
+  | The root of scene `k`, or its `Transform` | `{"$ref": {"scene": k}}` |
+  | Another game object of scene `k`, or its `Transform` | `{"$ref": {"scene": k, "node": "<path>"}}` |
+  | Another component of a game object of scene `k` | `{"$ref": {"scene": k, "node": "<path>", "class": "<class name>"}}` |
+  | A game object of another bundle | `{"$ref": {"container": "<container path>"}}`: the path under which the container of that bundle lists it, such as the `optional.prefab` of a head accessory, which is a [costume model](costume.md#costume-model) |
+
+- The document also lists the objects that the scenes name outside the model file, after those the walk from the timeline reaches: the clip each animator of the scenes starts with (below), and the objects the listed components refer to that are neither game objects, components, meshes nor materials, such as the sprites of a particle system and their textures. They are taken scene by scene, the game objects of a scene in depth-first order and the components of one in the order of its `m_Component`, the references of a component in stored order, and the walk goes on from each of them.
+- A `Texture2D` that holds an image has the member `image/<n>`, since the images of the model file are the members `texture/<n>`.
+- A `Sprite` (213) has all its stored fields. The classes of the document are otherwise those of the `music-video-timeline` document.
+
+### The model file
+
+The scenes are the hierarchies of the game objects that the document refers to, in the order the walk reads them, followed by those that the components of the scenes refer to, as above; a hierarchy is the `Transform` subtree of the game object whose `Transform` has no parent. The prefabs that the clips place are hierarchies of their own, and a particle system may refer to the plane of a hierarchy that no clip places. Each scene is named after its root, and the first is shown first.
+
+The file is written with the choices of a [stage](music-video-stage.md#2-contents), and with the attributes of the application as in a [camera decoration](music-video-camera-decoration.md#2-contents). It also chooses, as [model files](model.md) describe:
+
+- that a material whose shader is an object of the engine's own resources names that object in `engineShader`;
+- to hold the meshes and materials the listed components refer to, which no renderer of the file draws: the meshes of particles, drawn as such or emitted from, and the materials of particle renderers, trails, sprite masks and sprites. A component document refers to them by their place in the file.
+
+The materials keep the shaders they name. Some shaders are in the bundle of the effects itself rather than in a bundle of shaders, such as `Universal Render Pipeline/Particles/Unlit` and `Particles/Standard Unlit`, and some are the engine's own, such as that of `Sprites-Mask`: no [shader program](shader-program.md) carries them, and a player replaces them.
+
+Each node has these keys in its `extras`, beside those of every model file:
+
+| Key | Value |
+|---|---|
+| `animator` | `true` when the game object has an `Animator`. Absent otherwise |
+| `animatorEnabled` | `false` when that `Animator` is disabled. Absent otherwise |
+| `animatorController` | `true` when that `Animator` names a controller (`m_Controller`). Absent otherwise |
+| `animatorClip` | The position in the document of the animation clip the controller plays, whose clip binary is the member `clip/<n>`. Absent when the controller plays none |
+| `sortingLayer`, `sortingOrder`, `bounds` | As in a [stage](music-video-stage.md#2-contents), for a `MeshRenderer` or `SkinnedMeshRenderer` |
+
+The controllers of the game's effects have no parameters, one layer and a state that plays one clip and never leaves it, so the form gives only that clip: the `Animator` plays it from the time the game activates the instance, at its own speed, again from its start when the clip binary says it loops (`loop`). The state is the one the first transition of the entry of the layer's state machine leads to. The engine takes the first transition of the entry whose conditions hold, and a transition without conditions always holds; the transition to the default state of the layer is the last of the entry. A controller without a layer, or whose state has no motion, plays nothing.
+
+### The component documents
+
+Each document lists, in the order of [component documents](component-documents.md), the components of its scene of these classes:
+
+| Class | What it is in the game |
+|---|---|
+| `ParticleSystem` | A particle system, with every module as stored |
+| `ParticleSystemRenderer` | How its particles are drawn: the mode, the materials, the meshes and the order among the transparent renderers |
+| `TrailRenderer` | A trail behind a moving node |
+| `SpriteRenderer`, `SpriteMask` | A sprite, and a mask the particles of a renderer may be drawn inside or outside of |
+| `BoxCollider`, `MeshCollider` | Shapes particles may collide with or enter as triggers |
+
+and the `MonoBehaviour` components with the scripts the [stage form](music-video-stage.md#2-contents) lists, and with these:
+
+| Script | What it does in the game |
+|---|---|
+| `Assembly-CSharp/Sekai.Core.Live.ParticleShaderSettings` | Adds a stream of custom data to the vertices of its particle renderer, whose first value is 1 for additive blending and 0 for alpha blending, which the game's particle shaders read |
+| `Assembly-CSharp/Sekai.Core.Live.EffectDrawCameraSelectController` | Chooses the cameras that draw its node: the main camera, the second camera, or both |
+| `Assembly-CSharp/Sekai.Core.Live.MaterialController.BrightnessMaterial` | Gives the materials of its renderer its intensity and texture offset at every frame, fields that clips animate |
+
+A component that stores no switch, such as a particle system, is enabled. The documents are of version 2: a listed component may refer to a game object or component of another scene, to a mesh or a material of the model file, to an object of the engine's own resources, such as the cube a particle renderer draws, and to an object of the document, such as a sprite; and its fields may hold bytes, such as the vertex streams of a particle renderer.
+
+## 3. Sources
+
+**Root objects:** every `MonoBehaviour` (class 114) whose script is `Unity.Timeline/UnityEngine.Timeline.TimelineAsset` and that a container lists under a path that contains `/live_pv/timeline/<id>/effect/`, compared without regard to case: the timelines that the [`music-video-timeline`](music-video.md#music-video-timeline) form leaves out. The form does not read game data tables.
+
+**Walk:** as in the `music-video-timeline` form, starting at the timeline, except that a game object, or a component of one, is not read: it is written as §2 says, and the walk does not follow its references. The hierarchy of a game object of the bundle of the timeline becomes a scene. Then, for each scene in order, the animators and the listed components of its game objects name what the walk goes on with (§2): a game object of the same bundle adds its hierarchy as a scene, a mesh or a material joins the model file, and any other object joins the walk.
+
+**Fields read:** all stored fields of every object the walk reaches, except those of shaders and scripts beyond their names; the hierarchies, renderers, meshes, materials and textures of the scenes, as model files read them; the stored fields of the listed components; and the controller of every `Animator` of the scenes.
+
+**Outcomes other than an asset:**
+
+| Case | Result |
+|---|---|
+| A reference names an object that the version does not hold | The error of resolving it, `missing_object` |
+| The walk reaches an object of a class other than those of §2 | Error `unsupported` |
+| The document refers to a component of a game object of another bundle, or to a game object of another bundle that the container of that bundle does not list | Error `unsupported` |
+| A listed component refers to a game object, or a component of one, of another bundle | Error `unsupported` |
+| A controller has parameters, state machine behaviours, more than one layer or transitions from any state; the first transition of its entry has conditions; or the state it leads to has transitions, plays a blend tree, changes the speed, the start or the side of its clip, or loops otherwise than its clip | Error `unsupported` |
+| An `Animator` names an object that is not a controller | Error `unsupported` |
+| A controller does not hold what its layer, entry or state names | Error `malformed` |
+| An animation clip is one that clip binaries do not hold, or is malformed; a texture cannot be decoded | That error, as in the `music-video-timeline` form |
+| The model file or a component document cannot be written | The error its page gives |
+
+## 4. Container
+
+The document is written as the `music-video-timeline` document is: UTF-8 JSON without insignificant whitespace, its keys in the order of that document, a reference to a scene with its keys in the order of the table of §2. The model file, the component documents, the images and the clips are written as their pages describe, with the keys of the nodes written as the [stage form](music-video-stage.md#4-container) writes them. The walk visits the objects and the scenes in a fixed order, so the same timeline always gives the same bytes. There are no encoding parameters.
+
+## 5. Correctness
+
+The document holds the stored values of the timeline and its clips, the model file every game object, renderer, mesh and material of the hierarchies the effects place, and the component documents the stored fields of the particle systems, their renderers and the scripts, so a player that interprets them as the engine and the game do shows what the game shows. It does not reproduce the random numbers of the engine's particle systems, which the engine does not publish.
+
+In the tests of `crates/sekai-moesekai` (`tests/music_video_effect.rs`) and `crates/sekai-convert` (`tests/model.rs`), objects built in memory check:
+
+- the root rule: timelines by script under `/live_pv/timeline/<id>/effect/` in any case, which `music-video-timeline` leaves out, and neither the timelines of other parts, other scripts nor other classes;
+- the members and their order;
+- that the document does not enter the prefabs its clips place, writes them by their scene, writes a prefab of another bundle by its container path, and lists the clips the animators start with, the sprites particle systems draw and their textures, with the member `image/<n>`;
+- that a hierarchy no clip places but a particle system refers to is a scene;
+- the keys of the nodes, and that an animator plays the state the first transition of its entry leads to;
+- that a controller without a layer plays nothing, and that controllers with parameters, behaviours, several layers or a blend tree give `unsupported`;
+- that a material keeps a shader its bundle embeds and names a shader of the engine in `engineShader`, and that the meshes and materials of particles are in the model file without a node;
+- each reference of a component document of version 2, and that a component that refers to a game object of another bundle gives `unsupported`;
+- that the same timeline gives the same bytes.
+
+On real bundles, the form is run on the effects of every video of a version together with the bundles they depend on, and every asset that is not produced is explained. The model files pass the Khronos glTF Validator without errors. The components of every prefab are counted by class and script, and the references that leave a prefab by class and bundle, from the object documents of the same bundles, to check the lists of section 2; the controllers of every animator are reduced by an independent script, to check that each reduces.
+
+That the native build and the WebAssembly build give the same bytes is checked on real bundles with the WebAssembly runner (`tools/wasm-runner`).
+
+## 6. Version
+
+| Version | Change |
+|---|---|
+| 1 | First version, for version 2 of [model files](model.md) and version 2 of [component documents](component-documents.md) |
+
+A change to any of the above, or to a format the form uses, changes the version.

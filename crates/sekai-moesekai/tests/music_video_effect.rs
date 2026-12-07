@@ -682,6 +682,7 @@ fn effects() -> Bundles {
             ("m_Enabled", u(1)),
             ("m_Avatar", r(0)),
             ("m_Controller", r(70)),
+            ("m_CullingMode", i(0)),
         ]),
     );
     let mesh_filter = object(
@@ -1040,6 +1041,26 @@ fn a_timeline_that_places_no_prefab_is_its_document_alone() {
     *bundles.field(2, &["m_Clips"]) = list(Vec::new());
     let asset = convert(&bundles).expect("an asset");
     assert_eq!(roles(&asset), ["timeline", "clip/4"]);
+}
+
+#[test]
+fn an_animator_that_stops_while_unseen_says_so() {
+    // Unity's `AnimatorCullingMode`: 0 animates always, 1 leaves the transforms alone while
+    // nothing it animates is seen, 2 stops the animator then.
+    for mode in [1, 2] {
+        let mut bundles = effects();
+        *bundles.field(12, &["m_CullingMode"]) = i(mode);
+        let asset = convert(&bundles).expect("an asset");
+        assert_eq!(
+            model(&asset)["nodes"][0]["extras"]["animatorCulling"],
+            json!(mode)
+        );
+    }
+    // Mode 0 is left out (`each_hierarchy_the_effects_place_or_meet_is_a_scene`); a mode that
+    // is not a number fails the asset.
+    let mut bundles = effects();
+    *bundles.field(12, &["m_CullingMode"]) = i(-1);
+    assert_eq!(convert(&bundles).expect_err("malformed").code, "malformed");
 }
 
 #[test]

@@ -591,6 +591,12 @@ impl NodeKeys for EffectNodes<'_> {
             if reference(&animator.fields, "m_Controller")?.path_id != 0 {
                 keys.insert("animatorController".to_owned(), json!(true));
             }
+            let culling = field(&animator.fields, "m_CullingMode")?
+                .as_u64()
+                .ok_or_else(|| malformed("m_CullingMode is not a culling mode"))?;
+            if culling != 0 {
+                keys.insert("animatorCulling".to_owned(), json!(culling));
+            }
             if let Some(clip) = self.clips.get(&object) {
                 keys.insert("animatorClip".to_owned(), json!(clip));
             }

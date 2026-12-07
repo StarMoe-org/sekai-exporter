@@ -357,6 +357,7 @@ fn base_config() -> ModelConfig<'static> {
         material_keys: None,
         skip_empty_meshes: false,
         engine_mesh_materials: false,
+        custom_attributes: false,
     }
 }
 
@@ -644,6 +645,201 @@ fn a_form_may_draw_nothing_for_a_mesh_without_vertices() {
     assert!(model.images.is_empty());
     // A mesh with vertices is written as without the choice.
     assert_eq!(part_glb(&config), part_glb(&base_config()));
+}
+
+fn custom_config() -> ModelConfig<'static> {
+    ModelConfig {
+        custom_attributes: true,
+        ..base_config()
+    }
+}
+
+/// The part with a mesh of three vertices at `(k, k + 1, k + 2)` with the normals `normals`, then
+/// one set of texture coordinates for each entry of `sets`, with that many components: component
+/// `c` of set `n` at vertex `k` is `10 n + k + c / 4`. Vertex 2 has a blend shape that moves it by
+/// `(1, 0, 0)` and turns its normal by `(0, 1, 0)`.
+fn channel_part(normals: [[f32; 3]; 3], sets: &[u64]) -> File {
+    let mut channels = vec![channel(0, 0, 3), channel(12, 0, 3)];
+    channels.extend([channel(0, 0, 0), channel(0, 0, 0)]);
+    let mut offset = 24;
+    for &components in sets {
+        channels.push(channel(offset, 0, components));
+        offset += 4 * components;
+    }
+    channels.extend((channels.len()..14).map(|_| channel(0, 0, 0)));
+    let mut bytes = Vec::new();
+    for (k, normal) in (0..3u8).zip(normals) {
+        let k = f32::from(k);
+        let floats = [k, k + 1.0, k + 2.0].into_iter().chain(normal);
+        bytes.extend(floats.flat_map(f32::to_le_bytes));
+        for (n, &components) in (0..u8::MAX).zip(sets) {
+            for c in 0..components {
+                let value = 10.0 * f32::from(n) + k + c as f32 / 4.0;
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+    }
+    let mut file = part();
+    let mesh = file
+        .0
+        .iter_mut()
+        .find(|o| o.id.path_id == 5)
+        .expect("the part has a mesh");
+    *get_mut(&mut mesh.fields, "m_VertexData") = s(vec![
+        ("m_VertexCount", u(3)),
+        ("m_Channels", list(channels)),
+        ("m_DataSize", Value::Bytes(bytes)),
+    ]);
+    *get_mut(&mut mesh.fields, "m_Shapes") = s(vec![
+        (
+            "vertices",
+            list(vec![s(vec![
+                ("vertex", xyz(1.0, 0.0, 0.0)),
+                ("normal", xyz(0.0, 1.0, 0.0)),
+                ("tangent", xyz(0.0, 0.0, 0.0)),
+                ("index", u(2)),
+            ])]),
+        ),
+        (
+            "shapes",
+            list(vec![s(vec![
+                ("firstVertex", u(0)),
+                ("vertexCount", u(1)),
+                ("hasNormals", Value::Bool(true)),
+                ("hasTangents", Value::Bool(false)),
+            ])]),
+        ),
+        (
+            "channels",
+            list(vec![s(vec![
+                ("name", text("open")),
+                ("nameHash", u(0)),
+                ("frameIndex", i(0)),
+                ("frameCount", i(1)),
+            ])]),
+        ),
+        ("fullWeights", list(vec![f(100.0)])),
+    ]);
+    file
+}
+
+/// The model file of `file`, or its error.
+fn file_glb(file: &File, config: &ModelConfig<'_>) -> Result<Glb, ConvertError> {
+    let prefab = Prefab::read(id(1), file).expect("a prefab");
+    model_file(&prefab, config, file).map(|model| Glb::read(&model.glb))
+}
+
+/// The names of the attributes of the first primitive of the first mesh, and of its morph target.
+fn attribute_names(glb: &Glb) -> (Vec<String>, Vec<String>) {
+    let primitive = &glb.json["meshes"][0]["primitives"][0];
+    let names = |value: &Json| value.as_object().unwrap().keys().cloned().collect();
+    (
+        names(&primitive["attributes"]),
+        names(&primitive["targets"][0]),
+    )
+}
+
+/// Normals of which one is half as long as a unit.
+const SHORT_NORMALS: [[f32; 3]; 3] = [[0.0, 1.0, 0.0], [0.3, 0.0, 0.4], [0.0, 0.0, 1.0]];
+
+#[test]
+fn a_form_may_write_normals_that_are_not_of_unit_length_as_an_attribute_of_its_own() {
+    let file = channel_part(SHORT_NORMALS, &[2]);
+    let glb = file_glb(&file, &custom_config()).expect("a model file");
+    let (attributes, target) = attribute_names(&glb);
+    assert_eq!(attributes, ["POSITION", "TEXCOORD_0", "_NORMAL"]);
+    // The normal offsets of the morph target go with the normals.
+    assert_eq!(target, ["POSITION", "_NORMAL"]);
+    // The normals are mirrored as any normal is.
+    assert_eq!(
+        glb.floats(glb.attribute(0, "_NORMAL"), 3),
+        [[-0.0, 1.0, 0.0], [-0.3, 0.0, 0.4], [-0.0, 0.0, 1.0]]
+    );
+    // Without the choice they are `NORMAL`, with the same values.
+    let plain = file_glb(&file, &base_config()).expect("a model file");
+    let (attributes, target) = attribute_names(&plain);
+    assert_eq!(attributes, ["NORMAL", "POSITION", "TEXCOORD_0"]);
+    assert_eq!(target, ["NORMAL", "POSITION"]);
+    assert_eq!(
+        plain.floats(plain.attribute(0, "NORMAL"), 3),
+        glb.floats(glb.attribute(0, "_NORMAL"), 3)
+    );
+}
+
+#[test]
+fn a_normal_within_the_tolerance_of_a_unit_is_of_unit_length() {
+    let names = |normals: [[f32; 3]; 3]| {
+        let glb = file_glb(&channel_part(normals, &[2]), &custom_config()).expect("a model file");
+        attribute_names(&glb).0
+    };
+    let within = [[0.0, 1.004, 0.0], [0.0, 0.996, 0.0], [1.0, 0.0, 0.0]];
+    assert_eq!(names(within), ["NORMAL", "POSITION", "TEXCOORD_0"]);
+    let beyond = [[0.0, 1.006, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
+    assert_eq!(names(beyond), ["POSITION", "TEXCOORD_0", "_NORMAL"]);
+    let not_finite = [[0.0, f32::NAN, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
+    assert_eq!(names(not_finite), ["POSITION", "TEXCOORD_0", "_NORMAL"]);
+    // A mesh whose channels glTF holds is written as without the choice.
+    assert_eq!(part_glb(&custom_config()), part_glb(&base_config()));
+}
+
+#[test]
+fn a_form_may_write_texture_coordinates_of_other_than_two_components_as_attributes_of_its_own() {
+    let file = channel_part(SHORT_NORMALS, &[2, 4, 2]);
+    let glb = file_glb(&file, &custom_config()).expect("a model file");
+    assert_eq!(
+        attribute_names(&glb).0,
+        [
+            "POSITION",
+            "TEXCOORD_0",
+            "_NORMAL",
+            "_TEXCOORD_1",
+            "_TEXCOORD_2"
+        ]
+    );
+    // Each `v` is flipped, the other components are as stored.
+    assert_eq!(
+        glb.floats(glb.attribute(0, "TEXCOORD_0"), 2),
+        [[0.0, 0.75], [1.0, -0.25], [2.0, -1.25]]
+    );
+    let wide = glb.attribute(0, "_TEXCOORD_1");
+    assert_eq!(glb.json["accessors"][wide]["type"], "VEC4");
+    assert_eq!(
+        glb.floats(wide, 4),
+        [
+            [10.0, -9.25, 10.5, 10.75],
+            [11.0, -10.25, 11.5, 11.75],
+            [12.0, -11.25, 12.5, 12.75]
+        ]
+    );
+    // A set of two components after it is an attribute of the application too, so that the sets
+    // named `TEXCOORD` have no gap.
+    assert_eq!(
+        glb.floats(glb.attribute(0, "_TEXCOORD_2"), 2),
+        [[20.0, -19.25], [21.0, -20.25], [22.0, -21.25]]
+    );
+    // One component has no `v`, and three keep their third.
+    let glb = file_glb(&channel_part(SHORT_NORMALS, &[1]), &custom_config()).unwrap();
+    let scalar = glb.attribute(0, "_TEXCOORD_0");
+    assert_eq!(glb.json["accessors"][scalar]["type"], "SCALAR");
+    assert_eq!(glb.floats(scalar, 1), [[0.0], [1.0], [2.0]]);
+    let glb = file_glb(&channel_part(SHORT_NORMALS, &[3]), &custom_config()).unwrap();
+    assert_eq!(
+        glb.floats(glb.attribute(0, "_TEXCOORD_0"), 3),
+        [[0.0, 0.75, 0.5], [1.0, -0.25, 1.5], [2.0, -1.25, 2.5]]
+    );
+}
+
+#[test]
+fn texture_coordinates_of_other_than_two_components_fail_the_file_without_the_choice() {
+    let file = channel_part(SHORT_NORMALS, &[2, 4]);
+    let error = file_glb(&file, &base_config()).err().expect("an error");
+    assert_eq!(error.code, "unsupported");
+    // The triangles of such a mesh are read as before.
+    let mesh = file.0.into_iter().find(|o| o.id.path_id == 5).unwrap();
+    assert_eq!(
+        triangles_of(mesh).expect_err("an error").code,
+        "unsupported"
+    );
 }
 
 /// The structure `value` without its field `name`.

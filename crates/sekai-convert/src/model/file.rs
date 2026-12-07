@@ -13,7 +13,7 @@ use serde_json::Value as Json;
 use super::config::ModelConfig;
 use super::glb::{self, Buffers};
 use super::material::Materials;
-use super::mesh::{self, Colors, Mesh};
+use super::mesh::{self, Colors, CustomUvs, Mesh};
 use super::prefab::{Node, Prefab};
 use super::read::{array, flag, malformed, reference, unsupported};
 use crate::{Context, ConvertError, EngineObject, Member, Object, ObjectId, Value};
@@ -191,16 +191,21 @@ struct Geometry {
 /// skinned, the joint of each bone slot.
 type MeshKey = (ObjectId, Vec<Option<usize>>, Option<Vec<u16>>);
 
-/// The mesh `mesh` with its accessors, read when first used.
+/// The mesh `mesh` with its accessors, read when first used, with the attributes of the
+/// application when `custom` is set.
 fn load<'g>(
     geometry: &'g mut BTreeMap<ObjectId, Geometry>,
     mesh: ObjectId,
+    custom: bool,
     cx: &dyn Context,
     buffers: &mut Buffers,
 ) -> Result<&'g mut Geometry, ConvertError> {
     Ok(match geometry.entry(mesh) {
         Entry::Occupied(known) => known.into_mut(),
-        Entry::Vacant(slot) => slot.insert(Geometry::new(mesh::read(mesh, cx)?, buffers)?),
+        Entry::Vacant(slot) => {
+            let read = mesh::read(mesh, custom, cx)?;
+            slot.insert(Geometry::new(read, custom, buffers)?)
+        }
     })
 }
 
@@ -351,16 +356,17 @@ impl Builder<'_> {
         };
         // The skin is bound before the mesh and materials join the file, so that a mesh that
         // cannot be posed adds nothing to it.
+        let custom = self.config.custom_attributes;
         let read = match self.geometry.get(&mesh) {
             Some(_) => None,
             None if self.config.skip_empty_meshes => {
-                let Some(read) = mesh::read_drawn(mesh, self.cx)? else {
+                let Some(read) = mesh::read_drawn(mesh, custom, self.cx)? else {
                     node.extras.insert("emptyMesh", Json::Bool(true));
                     return Ok(());
                 };
                 Some(read)
             }
-            None => Some(mesh::read(mesh, self.cx)?),
+            None => Some(mesh::read(mesh, custom, self.cx)?),
         };
         let binding = if renderer.skinned {
             let parsed = read.as_ref().unwrap_or_else(|| &self.geometry[&mesh].mesh);
@@ -373,7 +379,7 @@ impl Builder<'_> {
             None
         };
         if let Some(read) = read {
-            let geometry = Geometry::new(read, &mut self.buffers)?;
+            let geometry = Geometry::new(read, custom, &mut self.buffers)?;
             self.geometry.insert(mesh, geometry);
         }
         let materials = self.materials_of(renderer)?;
@@ -422,7 +428,8 @@ impl Builder<'_> {
         if let Some(&known) = self.mesh_index.get(&key) {
             return Ok(known);
         }
-        let geometry = load(&mut self.geometry, mesh, self.cx, &mut self.buffers)?;
+        let custom = self.config.custom_attributes;
+        let geometry = load(&mut self.geometry, mesh, custom, self.cx, &mut self.buffers)?;
         let (_, materials, slot_joints) = &key;
         let mut attributes = geometry.attributes.clone();
         if let Some(slot_joints) = slot_joints {
@@ -527,8 +534,9 @@ impl Builder<'_> {
 }
 
 impl Geometry {
-    /// Adds the vertex attributes, indices and morph targets of `mesh`.
-    fn new(mesh: Mesh, buffers: &mut Buffers) -> Result<Self, ConvertError> {
+    /// Adds the vertex attributes, indices and morph targets of `mesh`, with the attributes of
+    /// the application when `custom` is set.
+    fn new(mesh: Mesh, custom: bool, buffers: &mut Buffers) -> Result<Self, ConvertError> {
         if mesh.positions.is_empty() {
             return Err(unsupported("the mesh has no vertices"));
         }
@@ -538,8 +546,13 @@ impl Geometry {
             "POSITION".into(),
             buffers.floats(&mesh.positions, vertex, true),
         );
+        // glTF requires the normals it names `NORMAL` to be of unit length.
+        let normal = match &mesh.normals {
+            Some(normals) if custom && !unit_length(normals) => "_NORMAL",
+            _ => "NORMAL",
+        };
         if let Some(normals) = &mesh.normals {
-            attributes.insert("NORMAL".into(), buffers.floats(normals, vertex, false));
+            attributes.insert(normal.into(), buffers.floats(normals, vertex, false));
         }
         if let Some(tangents) = &mesh.tangents {
             attributes.insert("TANGENT".into(), buffers.floats(tangents, vertex, false));
@@ -558,6 +571,15 @@ impl Geometry {
             attributes.insert(
                 format!("TEXCOORD_{set}"),
                 buffers.floats(&uvs, vertex, false),
+            );
+        }
+        // glTF's texture coordinates have two components, and the sets it names `TEXCOORD` are
+        // numbered from 0 without a gap.
+        for (set, uvs) in (mesh.uvs.len()..).zip(&mesh.custom_uvs) {
+            let values = written_custom_uvs(uvs);
+            attributes.insert(
+                format!("_TEXCOORD_{set}"),
+                buffers.float_rows(&values, uvs.components, vertex),
             );
         }
         let indices = mesh
@@ -586,7 +608,7 @@ impl Geometry {
                 );
                 if mesh.normals.is_some() {
                     accessors.insert(
-                        "NORMAL".into(),
+                        normal.into(),
                         buffers.sparse(count, &offsets(|d| d.normal), false),
                     );
                 }
@@ -642,6 +664,31 @@ impl Geometry {
 /// Texture coordinates as written: with `v` flipped, for images stored top row first.
 fn written_uvs(uvs: &[[f32; 2]]) -> Vec<[f32; 2]> {
     uvs.iter().map(|&[u, v]| [u, 1.0 - v]).collect()
+}
+
+/// A set of texture coordinates written as an attribute of the application: the second
+/// component of each vertex, `v`, flipped as in [`written_uvs`], and the others as stored.
+fn written_custom_uvs(uvs: &CustomUvs) -> Vec<f32> {
+    let mut values = uvs.values.clone();
+    if uvs.components >= 2 {
+        for v in values.iter_mut().skip(1).step_by(uvs.components) {
+            *v = 1.0 - *v;
+        }
+    }
+    values
+}
+
+/// How far the length of a normal written as `NORMAL` may be from 1. The Khronos glTF Validator
+/// reports a normal further than 0.00674 from it.
+const UNIT_TOLERANCE: f64 = 0.005;
+
+/// Whether every normal is of unit length within [`UNIT_TOLERANCE`], its length computed in
+/// double precision. A normal that is not finite is not.
+fn unit_length(normals: &[[f32; 3]]) -> bool {
+    normals.iter().all(|normal| {
+        let square: f64 = normal.iter().map(|&c| f64::from(c) * f64::from(c)).sum();
+        (square.sqrt() - 1.0).abs() <= UNIT_TOLERANCE
+    })
 }
 
 /// The morph target weights of a skinned renderer: each channel's stored weight, 0 when the

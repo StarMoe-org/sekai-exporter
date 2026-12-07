@@ -50,6 +50,17 @@ impl Buffers {
         })
     }
 
+    /// An accessor of 32-bit floats, `width` for each element, without bounds.
+    pub(super) fn float_rows(
+        &mut self,
+        values: &[f32],
+        width: usize,
+        target: Option<u32>,
+    ) -> usize {
+        let view = self.view(values.iter().flat_map(|v| v.to_le_bytes()), target);
+        self.push(accessor(Some(view), FLOAT, width, values.len() / width))
+    }
+
     /// An accessor of vertex colours stored as normalized bytes.
     pub(super) fn colors(&mut self, values: &[[u8; 4]]) -> usize {
         let view = self.view(values.iter().flatten().copied(), Some(ARRAY_BUFFER));

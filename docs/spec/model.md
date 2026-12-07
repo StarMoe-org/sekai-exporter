@@ -27,6 +27,13 @@ A form may choose that a renderer whose mesh is an object of the engine's own re
 
 A form may choose that a renderer whose mesh stores no vertices, and none compressed, draws no mesh in the file, as the engine draws nothing for it. The renderer then adds no material either, and its node has `extras.emptyMesh` set to `true`. Without that choice such a mesh is an error (section 3).
 
+A form may choose that the vertex channels that glTF's attribute of their kind cannot hold are written as attributes of the application, whose names glTF reserves with a leading `_`:
+
+- The normals of a mesh of which one is not of unit length are written as `_NORMAL`, and the normal offsets of its morph targets as `_NORMAL` too. A normal is of unit length when its length, computed in double precision from the stored components, differs from 1 by at most 0.005. glTF requires the vectors of `NORMAL` to be of unit length, and a mesh may store other values in the channel, such as offsets.
+- From the first set of texture coordinates that does not have two components on, every set is written as `_TEXCOORD_<n>`, `n` the index of the set, with all its components. glTF's texture coordinates have two components, and the sets it names `TEXCOORD` are numbered from 0 without a gap, so a set of two components after such a set is written so too.
+
+Values are mapped as those of their kind (section 4). Without that choice the normals are written as `NORMAL` whatever their length, and a set of texture coordinates that does not have two components is an error (section 3).
+
 A mesh has one bind pose for each bone slot, and its vertices weigh on slots. When the mesh stores a bone name hash for each slot (`m_BoneNameHashes`), the hash is the CRC-32 of the bone's path below the prefab root, written as [component documents](component-documents.md) write node paths. Each slot binds to a node of the model:
 
 1. when the mesh stores a hash for each slot, the first node in depth-first order whose path has the slot's hash;
@@ -95,7 +102,7 @@ The root, or each root, is a `GameObject` that the asset form selects. The model
 | The mesh does not store a bone name hash for each bind pose and the numbers of bones and bind poses differ, a vertex weighs on a bone slot beyond the bind poses, or a renderer has more blend shape weights than its mesh has channels | Error `malformed` |
 | A blend shape frame moves a vertex twice, a stored offset lies outside its data, or an index lies outside the vertices | Error `malformed` |
 
-The supported vertex channels are positions, normals and texture coordinates as 32-bit floats, tangents as four 32-bit floats, colours as four 32-bit floats or four normalized bytes, bone weights as up to four 32-bit floats, and bone indices as up to four 32-bit unsigned integers.
+The supported vertex channels are positions and normals as 32-bit floats, texture coordinates as two 32-bit floats, or one to four when a form writes the attributes of the application, tangents as four 32-bit floats, colours as four 32-bit floats or four normalized bytes, bone weights as up to four 32-bit floats, and bone indices as up to four 32-bit unsigned integers.
 
 ## 4. Container
 
@@ -111,7 +118,7 @@ Unity's left-handed space maps to glTF's right-handed space by negating X:
 | Blend shape offset of a tangent | `(-x, y, z)` |
 | Bind pose `M` | `S M S`, with `S = diag(-1, 1, 1, 1)` |
 | Triangle | `(a, c, b)` |
-| Texture coordinate | `(u, 1 - v)` |
+| Texture coordinate | `(u, 1 - v)`. A set written as `_TEXCOORD_<n>` maps its first two components so, and keeps the others as stored |
 | Base colour tiling `(sx, sy)` and offset `(ox, oy)` | Scale `(sx, sy)`, offset `(ox, 1 - sy - oy)` |
 
 Images are stored top row first, so texture coordinates are flipped instead of images. Every vertex attribute, index list and inverse bind matrix list has a buffer view of its own, starting at a multiple of 4 bytes. Index accessors are 16-bit when every index is below 65535, and 32-bit otherwise. Joints are 16-bit, weights four 32-bit floats, and byte colours normalized. A morph target accessor has no buffer view and holds the offsets that are not zero as sparse values, with 32-bit indices in increasing order; when every offset is zero it has no sparse values. `POSITION` accessors, of vertices and of morph targets, have `min` and `max`. Numbers in the JSON chunk are the stored 32-bit values, written as the shortest decimal that reads back to the same value.
@@ -122,4 +129,4 @@ The mapping above is the change of basis from Unity's coordinates to those of gl
 
 ## 6. Version
 
-Format version: 2. Version 2 draws no mesh for a skinned renderer that cannot be posed, where version 1 failed the asset. A change to any of the above changes the version of every asset form that uses the format. The choices to draw nothing for a mesh without vertices and to name the materials of a renderer of a mesh of the engine are made by each form, and leave the files of the forms that do not make them as they were.
+Format version: 2. Version 2 draws no mesh for a skinned renderer that cannot be posed, where version 1 failed the asset. A change to any of the above changes the version of every asset form that uses the format. The choices to draw nothing for a mesh without vertices, to name the materials of a renderer of a mesh of the engine and to write the attributes of the application are made by each form, and leave the files of the forms that do not make them as they were.

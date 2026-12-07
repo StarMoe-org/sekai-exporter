@@ -28,8 +28,12 @@ pub(super) struct Mesh {
     pub(super) normals: Option<Vec<[f32; 3]>>,
     pub(super) tangents: Option<Vec<[f32; 4]>>,
     pub(super) colors: Option<Colors>,
-    /// The texture coordinate sets, from the first.
+    /// The texture coordinate sets of two components, from the first.
     pub(super) uvs: Vec<Vec<[f32; 2]>>,
+    /// The texture coordinate sets from the first one that does not have two components on,
+    /// which follow those of `uvs`. Read only for a form that writes them as attributes of the
+    /// application, and empty otherwise.
+    pub(super) custom_uvs: Vec<CustomUvs>,
     pub(super) skin: Option<Skin>,
     /// The triangle indices of each submesh.
     pub(super) submeshes: Vec<Vec<u32>>,
@@ -46,6 +50,15 @@ pub(super) struct Mesh {
 pub(super) enum Colors {
     Float(Vec<[f32; 4]>),
     Bytes(Vec<[u8; 4]>),
+}
+
+/// A set of texture coordinates written as an attribute of the application.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct CustomUvs {
+    /// The number of components of each vertex, from 1 to 4.
+    pub(super) components: usize,
+    /// The components of every vertex in turn, as stored.
+    pub(super) values: Vec<f32>,
 }
 
 /// The bones of each vertex.
@@ -88,7 +101,7 @@ pub struct MeshTriangles {
 
 /// Reads the triangles of the mesh `id`. A mesh without triangles is malformed.
 pub fn mesh_triangles(id: ObjectId, cx: &dyn Context) -> Result<MeshTriangles, ConvertError> {
-    let mesh = read(id, cx)?;
+    let mesh = read(id, false, cx)?;
     let triangles: Vec<[u32; 3]> = mesh
         .submeshes
         .iter()
@@ -104,13 +117,20 @@ pub fn mesh_triangles(id: ObjectId, cx: &dyn Context) -> Result<MeshTriangles, C
     })
 }
 
-/// Reads the mesh `id`.
-pub(super) fn read(id: ObjectId, cx: &dyn Context) -> Result<Mesh, ConvertError> {
-    parse(id, &cx.object(id)?.fields, cx)
+/// Reads the mesh `id`. With `custom_uvs`, the texture coordinate sets from the first one that
+/// does not have two components on are read into [`Mesh::custom_uvs`]; without it such a set is
+/// unsupported.
+pub(super) fn read(id: ObjectId, custom_uvs: bool, cx: &dyn Context) -> Result<Mesh, ConvertError> {
+    parse(id, &cx.object(id)?.fields, custom_uvs, cx)
 }
 
-/// Reads the mesh `id`, or `None` when it stores no vertices, so that nothing is drawn for it.
-pub(super) fn read_drawn(id: ObjectId, cx: &dyn Context) -> Result<Option<Mesh>, ConvertError> {
+/// Reads the mesh `id` as [`read`] does, or `None` when it stores no vertices, so that nothing is
+/// drawn for it.
+pub(super) fn read_drawn(
+    id: ObjectId,
+    custom_uvs: bool,
+    cx: &dyn Context,
+) -> Result<Option<Mesh>, ConvertError> {
     let object = cx.object(id)?;
     let fields = &object.fields;
     if compressed_vertices(fields)? == 0
@@ -118,7 +138,7 @@ pub(super) fn read_drawn(id: ObjectId, cx: &dyn Context) -> Result<Option<Mesh>,
     {
         return Ok(None);
     }
-    parse(id, fields, cx).map(Some)
+    parse(id, fields, custom_uvs, cx).map(Some)
 }
 
 /// The number of vertices the mesh stores compressed.
@@ -130,7 +150,12 @@ fn compressed_vertices(fields: &Value) -> Result<i64, ConvertError> {
 }
 
 /// The mesh `id`, whose fields are `fields`.
-fn parse(id: ObjectId, fields: &Value, cx: &dyn Context) -> Result<Mesh, ConvertError> {
+fn parse(
+    id: ObjectId,
+    fields: &Value,
+    custom_uvs: bool,
+    cx: &dyn Context,
+) -> Result<Mesh, ConvertError> {
     if compressed_vertices(fields)? != 0 {
         return Err(unsupported("the mesh is compressed"));
     }
@@ -158,23 +183,34 @@ fn parse(id: ObjectId, fields: &Value, cx: &dyn Context) -> Result<Mesh, Convert
         None => bytes(vertex_data, "m_DataSize")?,
     };
     let vertices = Vertices::new(data, vertex_count, channels(vertex_data)?)?;
+    // The fields are read in this order, so that a mesh with several faults reports the first.
     let positions = vertices
         .floats::<3>(CHANNEL_POSITION, "positions")?
         .ok_or_else(|| malformed("the mesh has no positions"))?
         .into_iter()
         .map(|p| finite(flip_x(p), "a position"))
         .collect::<Result<_, _>>()?;
+    let name = string(fields, "m_Name")?.to_owned();
+    let normals = vertices
+        .floats::<3>(CHANNEL_NORMAL, "normals")?
+        .map(|n| n.into_iter().map(flip_x).collect());
+    let tangents = vertices
+        .floats::<4>(CHANNEL_TANGENT, "tangents")?
+        .map(|t| t.into_iter().map(|[x, y, z, w]| [-x, y, z, -w]).collect());
+    let colors = colors(&vertices)?;
+    let (uvs, custom_uvs) = if custom_uvs {
+        uv_sets(&vertices)?
+    } else {
+        (uvs(&vertices)?, Vec::new())
+    };
     Ok(Mesh {
-        name: string(fields, "m_Name")?.to_owned(),
+        name,
         positions,
-        normals: vertices
-            .floats::<3>(CHANNEL_NORMAL, "normals")?
-            .map(|n| n.into_iter().map(flip_x).collect()),
-        tangents: vertices
-            .floats::<4>(CHANNEL_TANGENT, "tangents")?
-            .map(|t| t.into_iter().map(|[x, y, z, w]| [-x, y, z, -w]).collect()),
-        colors: colors(&vertices)?,
-        uvs: uvs(&vertices)?,
+        normals,
+        tangents,
+        colors,
+        uvs,
+        custom_uvs,
         skin: skin(&vertices)?,
         submeshes: submeshes(fields, vertex_count)?,
         bind_poses: array(fields, "m_BindPose")?
@@ -243,6 +279,47 @@ fn uvs(vertices: &Vertices<'_>) -> Result<Vec<Vec<[f32; 2]>>, ConvertError> {
         }
     }
     Ok(sets)
+}
+
+/// The texture coordinate sets of a mesh: those of [`Mesh::uvs`] and of [`Mesh::custom_uvs`].
+type UvSets = (Vec<Vec<[f32; 2]>>, Vec<CustomUvs>);
+
+/// The texture coordinate sets, as stored: those of two components up to the first set that does
+/// not have two, and the sets from that one on, with any number of components up to 4.
+fn uv_sets(vertices: &Vertices<'_>) -> Result<UvSets, ConvertError> {
+    let mut sets = Vec::new();
+    let mut custom = Vec::new();
+    let mut ended = false;
+    for index in CHANNEL_UV {
+        let Some(channel) = vertices.channel(index) else {
+            ended = true;
+            continue;
+        };
+        if channel.format != FLOAT || channel.dimension > 4 {
+            return Err(unsupported(format!(
+                "texture coordinates with format {} and {} components",
+                channel.format, channel.dimension
+            )));
+        }
+        if ended {
+            return Err(unsupported(
+                "a set of texture coordinates follows a missing set",
+            ));
+        }
+        if channel.dimension == 2 && custom.is_empty() {
+            sets.push(vertices.values(channel).map(float_array).collect());
+        } else {
+            custom.push(CustomUvs {
+                components: channel.dimension,
+                values: vertices
+                    .values(channel)
+                    .flat_map(|bytes| bytes.as_chunks::<4>().0)
+                    .map(|chunk| f32::from_le_bytes(*chunk))
+                    .collect(),
+            });
+        }
+    }
+    Ok((sets, custom))
 }
 
 /// The bones of each vertex: up to four indices and weights, the rest zero. Indices without

@@ -79,6 +79,7 @@ impl Converter for MusicVideoStage {
             // for.
             skip_empty_meshes: true,
             engine_mesh_materials: true,
+            custom_attributes: false,
         };
         let model = model_file(&prefab, &config, cx)?;
         let components = component_document(&prefab, is_listed, cx)?

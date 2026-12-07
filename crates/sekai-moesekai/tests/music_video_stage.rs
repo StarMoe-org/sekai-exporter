@@ -1111,7 +1111,7 @@ fn roots_are_the_prefabs_the_game_loads_of_a_camera_decoration_and_of_penlights(
     assert!(!roots::music_video_camera_decoration(
         &index(4),
         None,
-        &[prefab.clone()]
+        std::slice::from_ref(&prefab)
     ));
     // Neither is a root of the stage form.
     assert!(!roots::music_video_stage(&index(1), None, &[prefab]));

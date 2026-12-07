@@ -10,7 +10,7 @@ Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放�
 
 特效轨道是 `LiveEffectTrack`。游戏与其他时间轴一样按轨道名称绑定它：名为 `MainCamera` 的轨道绑定到主相机的根，`Character<n>` 与 `Character<n>_insert` 绑定到一名演出者，舞台布景的名称（`StageDecoration<n>`）绑定到该布景，`SubCamera` 绑定到第二台相机，其他轨道绑定到游戏在视频根下建立的节点 `Effect`。轨道的片段之间不混合，其内容从开头起、以正常速度播放。片段的内容是 `LiveEffectClip`，它在 `template` 中存有所放置的预制体（`prefab`）、放在绑定对象之下哪个节点下（`parentNodeName`），以及它自己的动画片段（`clip`，可以为空）。对每个片段，游戏：
 
-- 建立时间轴时，实例化预制体，把其中每个粒子系统的随机种子设为 0，关掉其渲染器，并激活其根（游戏几乎每个预制体存储时根都不活动）。预制体中的 `Animator` 此时开始播放其控制器；
+- 建立时间轴时，实例化预制体，把实例的每个游戏对象放到主相机与第二台相机都绘制的层（`LiveMV`）上，把其中每个粒子系统的随机种子设为 0，关掉其渲染器，并激活其根（游戏几乎每个预制体存储时根都不活动）。因此预制体所存的层不是资产的一部分。预制体中的 `Animator` 此时开始播放其控制器；
 - 时间轴开始时，把实例设为绑定对象的子节点，或者 `parentNodeName` 在绑定对象之下找到的节点的子节点，保持预制体为其根所存的位置、旋转与缩放。`parentNodeName` 按 `/` 拆开后，第一段在绑定对象之下任意深度找节点，取深度优先顺序中的第一个；之后每一段是前一个节点的子节点；
 - 片段开始时，打开渲染器，并把每个粒子系统模拟到片段开始后经过的时间，再播放它；
 - 每一帧，在片段开始后经过的时间上对 `clip` 采样，经由实例根上的 `Animator`，没有时用其下的第一个；预制体没有 `Animator` 时，游戏在根上加一个；
@@ -113,8 +113,10 @@ Moesekai 的音乐视频播放器，它在浏览器中按游戏的方式播放�
 | 脚本 | 它在游戏中做什么 |
 |---|---|
 | `Assembly-CSharp/Sekai.Core.Live.ParticleShaderSettings` | 给所在粒子渲染器的顶点加一路自定义数据，其第一个值在叠加混合时为 1、在 alpha 混合时为 0，游戏的粒子着色器读取它 |
-| `Assembly-CSharp/Sekai.Core.Live.EffectDrawCameraSelectController` | 选择由哪些相机绘制所在节点：主相机、第二台相机或二者 |
+| `Assembly-CSharp/Sekai.Core.Live.EffectDrawCameraSelectController` | 选择由哪些相机绘制所在节点及其下的一切。它在开始时记下 `_displayCameraLayerKind`；之后每一帧，若该值（被片段改动）与记下的不同，就把它们全部放到主相机（0）、第二台相机（1）或二者（2）的层上，并记下新值。只存这个值本身不改变任何东西，实例开始时就在二者的层上 |
 | `Assembly-CSharp/Sekai.Core.Live.MaterialController.BrightnessMaterial` | 每一帧把自己的亮度与贴图偏移交给所在渲染器的材质，这些字段由片段驱动 |
+
+放在舞台某个游戏对象之下的实例，若该游戏对象的相机由舞台时间轴的轨道选择（[舞台形式](music-video-stage.zh-CN.md#2-内容)的 `StageObjDrawCameraSelectController`），则由该轨道所选的相机绘制，因为该轨道每一帧都设置该游戏对象及其下一切的层。游戏中只有一个视频（0680）如此：它的特效把一个预制体放在其舞台的三个这样的游戏对象之下。
 
 粒子系统的模块，指 `ParticleSystem` 中带有 `enabled` 字段的结构字段，例如 `NoiseModule`。引擎不运行关着（`enabled` 为假）的模块，在有东西把它打开之前，它的其他字段不影响系统的行为。游戏的特效中，只有动画片段的曲线会打开模块：其绑定（`m_ClipBindingConstant.genericBindings`）的类为 198，`attribute` 为属性路径 `<模块>.enabled` 的 CRC-32，例如 `SizeModule.enabled` 或 `EmissionModule.enabled`。因此文档不写关着的模块，除非文档中有动画片段把这样的曲线绑定到它的开关上；片段可以作用在特效的任何游戏对象上，所以资产中每个粒子系统的这个模块都写出。文档中的片段，是各轨道的片段（`LiveEffectClip` 的 `clip` 与动画轨道的片段）以及控制器所播放的片段。**文档中没有的模块是关着的。**其他字段都按存储写出，包括开着的模块、`InitialModule` 与不是模块的字段。遍历与模型文件仍读取每个字段，因此被略去的模块所引用的对象（例如其形状所用的网格）仍在资产中。
 

@@ -7,15 +7,18 @@ use std::sync::Arc;
 use sekai_game::client::{PackageBundle, bundles_from};
 use sekai_layouts::{PlayerLayouts, ScriptTable, TableError, VersionTable};
 use sekai_pipeline::BundleInput;
-use sekai_pipeline::stream::{Entry, Inputs};
+use sekai_pipeline::stream::{Entry, Inputs, Loose};
 use sha2::{Digest, Sha256};
 
 use crate::export::Source;
 
-/// The classes whose objects in a client package are assets even when no container path names
-/// them: the player data holds many sprites that the client shows without loading them by path,
-/// such as the default frames of honors.
-const LOOSE: &[&str] = &["Sprite"];
+/// The objects of a client package that are assets even when no container path names them: the
+/// player data holds many sprites that the client shows without loading them by path, such as the
+/// default frames of honors.
+const LOOSE: Loose<'static> = Loose {
+    classes: &["Sprite"],
+    referenced: &[],
+};
 
 /// A client package as its bundles, with the layouts their files are read with.
 pub(crate) struct Package {

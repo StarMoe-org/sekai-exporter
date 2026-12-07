@@ -13,7 +13,7 @@ use sekai_convert::Converter;
 use sekai_convert::image::Texture;
 use sekai_format::AssetDocument;
 use sekai_pipeline::metrics::{NoRecorder, Recorder, Span};
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Segment, Stream};
+use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Loose, Segment, Stream};
 use sekai_pipeline::{
     BundleInput, Lazy, MemoryDerivations, NoBundleIndexes, Options, RootKey, Version,
 };
@@ -77,7 +77,7 @@ fn context<'a>(
     Stream {
         converters,
         naming: &InBundle,
-        loose: &[],
+        loose: Loose::default(),
         store,
         derivations,
         indexes,

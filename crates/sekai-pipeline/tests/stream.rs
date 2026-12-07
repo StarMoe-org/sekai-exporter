@@ -20,7 +20,9 @@ use sekai_pipeline::naming::Candidate;
 use sekai_pipeline::records::Earlier;
 use sekai_pipeline::reuse::{self, EntryIndexes, NoEntryIndexes, Reuse, UnitResult};
 use sekai_pipeline::state::RegionState;
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Naming, Segment, Stream, Streamed};
+use sekai_pipeline::stream::{
+    self, Entry, InBundle, Inputs, Loose, Naming, Referenced, Segment, Stream, Streamed,
+};
 use sekai_pipeline::{BundleInput, Fusion, MemoryDerivations, NoBundleIndexes, Options, Version};
 use sekai_unity::index::BundleIndex;
 use sekai_unity::{Bundle, ByteSource, Chunk, NoBlockCache, NoClasses, StoredFile, store_files};
@@ -57,7 +59,11 @@ struct FixtureIndexes(BTreeMap<String, BundleIndex>);
 
 impl FixtureIndexes {
     fn new() -> Self {
-        let inputs = vec![input("fixture_data"), input("fixture_scene")];
+        Self::of(vec![input("fixture_data"), input("fixture_scene")])
+    }
+
+    /// The indexes of the bundles `inputs`.
+    fn of(inputs: Vec<BundleInput>) -> Self {
         let (version, errors) = Version::open(inputs, &NoBlockCache);
         assert!(errors.is_empty());
         let bundles = version.index().bundles().iter();
@@ -235,7 +241,7 @@ struct Run<'a> {
     options: Options,
     segment: Segment,
     naming: &'a dyn Naming,
-    loose: &'a [&'a str],
+    loose: Loose<'a>,
     fusion: Option<&'a dyn Fusion>,
     inputs: &'a dyn Inputs,
     /// The indexes of the bundles that earlier runs left.
@@ -251,7 +257,7 @@ impl Default for Run<'_> {
             options: Options::threads(2),
             segment: Segment::default(),
             naming: &InBundle,
-            loose: &[],
+            loose: Loose::default(),
             fusion: None,
             inputs: FIXTURES.get_or_init(Fixtures::default),
             indexes: &NoEntryIndexes,
@@ -1140,7 +1146,10 @@ fn loose_run(inputs: &Player) -> Run<'_> {
     player.content = Some(stream::Content::Declared("p1".to_owned()));
     Run {
         manifest: vec![player],
-        loose: &["AssetBundle"],
+        loose: Loose {
+            classes: &["AssetBundle"],
+            referenced: &[],
+        },
         inputs,
         ..Run::default()
     }
@@ -1191,12 +1200,85 @@ fn loose_objects_at_one_path_id_in_two_files_are_assets_of_their_own() {
 
     // Without loose classes, an object no container path names is never a root.
     let without = Run {
-        loose: &[],
+        loose: Loose::default(),
         ..loose_run(&inputs)
     };
     let (evaluated, _, none) = streamed_reusing_with(&root, &without, &records, &converters);
     assert_eq!(evaluated, ["player"]);
     assert!(none.evaluation.outputs.is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The `MonoScript` objects, which no container path names, as a text member with their name.
+struct Scripts;
+
+impl Converter for Scripts {
+    fn name(&self) -> &'static str {
+        "scripts"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn is_root(&self, object: &ObjectIndex, _: Option<&str>, _: &[String]) -> bool {
+        object.class == "MonoScript"
+    }
+
+    fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
+        Data.convert(root, cx)
+    }
+}
+
+#[test]
+fn objects_that_a_listed_object_of_a_class_refers_to_are_loose() {
+    let root = scratch("loose-referenced");
+    let inputs = Player(&[(DATA_FILE, "fixture_data"), (SCENE_FILE, "fixture_scene")]);
+    let indexes = FixtureIndexes::of(vec![inputs.open("player").unwrap()]);
+    let referenced = |rules| Run {
+        loose: Loose {
+            classes: &[],
+            referenced: rules,
+        },
+        indexes: &indexes,
+        ..loose_run(&inputs)
+    };
+    let named: Vec<Box<dyn Converter>> = vec![Box::new(Named)];
+    let with_scripts: Vec<Box<dyn Converter>> = vec![Box::new(Named), Box::new(Scripts)];
+
+    // The data object, which a container path names, refers to its script, which none does.
+    let records = MemoryUnitRecords::default();
+    let run = referenced(&[Referenced {
+        class: "MonoScript",
+        by: "MonoBehaviour",
+    }]);
+    let (_, _, first) = streamed_reusing_with(&root, &run, &records, &named);
+    assert!(first.evaluation.outputs.is_empty());
+    // The index of the unit shows the loose script, so the new form evaluates it again.
+    let (evaluated, reused, added) = streamed_reusing_with(&root, &run, &records, &with_scripts);
+    assert_eq!((evaluated, reused), (vec!["player".to_owned()], 0));
+    let expected = ("player/loose/MonoScript/FixtureData", "FixtureData");
+    let expected = [(expected.0.to_owned(), sha256_hex(expected.1.as_bytes()))];
+    assert_eq!(named_members(&root, &added), expected);
+
+    // No material refers to the script, and the class of the loose objects has to match too.
+    for rules in [
+        &[Referenced {
+            class: "MonoScript",
+            by: "Material",
+        }],
+        &[Referenced {
+            class: "Texture2D",
+            by: "MonoBehaviour",
+        }],
+    ] {
+        let records = MemoryUnitRecords::default();
+        let run = referenced(rules);
+        streamed_reusing_with(&root, &run, &records, &named);
+        let (evaluated, reused, none) = streamed_reusing_with(&root, &run, &records, &with_scripts);
+        assert_eq!((evaluated.len(), reused), (0, 1));
+        assert!(none.evaluation.outputs.is_empty());
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 

@@ -46,7 +46,7 @@ use sha2::{Digest, Sha256};
 use crate::claims::Claimant;
 use crate::eval::{self, Evaluation, Output, RootKey};
 use crate::records::Replacements;
-use crate::stream::{self, Entry, Gathered, Inputs, Outside, Stream, Streamed, Units};
+use crate::stream::{self, Entry, Gathered, Inputs, Loose, Outside, Stream, Streamed, Units};
 
 /// The revision of how units are evaluated and recorded, which is part of every unit key. It also
 /// changes when a rule that picks the roots of a form picks other objects, since a version of a
@@ -417,7 +417,7 @@ fn entries_to_evaluate(
 
 /// What the results of units follow from besides the bytes of their bundles, for an evaluation
 /// with `converters`, the class layouts `classes`, the size limit of assets `limit` and the
-/// classes `loose` of [`Stream::loose`]: the start of every unit key under `unit`, and the
+/// loose objects `loose` of [`Stream::loose`]: the start of every unit key under `unit`, and the
 /// identities of each converter under `form <name>`.
 /// Evaluations with the same identity give a unit with the same bundles the same result, so a
 /// run whose inputs and evaluation identity are those of the last run has nothing to evaluate.
@@ -425,7 +425,7 @@ pub fn evaluation_identity(
     converters: &[Box<dyn Converter>],
     classes: &dyn ClassLayouts,
     limit: Option<u64>,
-    loose: &[&str],
+    loose: Loose<'_>,
 ) -> BTreeMap<String, String> {
     let forms = converters.iter().map(|converter| {
         let identity = Identities::of(converter.as_ref()).failing;
@@ -436,9 +436,9 @@ pub fn evaluation_identity(
 }
 
 /// What every unit key of an evaluation with the class layouts `classes`, the size limit of
-/// assets `limit` and the classes `loose` of [`Stream::loose`] starts with: the revision, the
-/// class layouts, the limit and those classes.
-fn context(classes: &dyn ClassLayouts, limit: Option<u64>, loose: &[&str]) -> String {
+/// assets `limit` and the loose objects `loose` of [`Stream::loose`] starts with: the revision,
+/// the class layouts, the limit, the loose classes and each rule of referenced loose objects.
+fn context(classes: &dyn ClassLayouts, limit: Option<u64>, loose: Loose<'_>) -> String {
     let mut text = format!("{REVISION}\n");
     if let Some(identity) = classes.identity() {
         text.push_str(&format!("classes {}\n", eval::hex(&identity)));
@@ -446,8 +446,11 @@ fn context(classes: &dyn ClassLayouts, limit: Option<u64>, loose: &[&str]) -> St
     if let Some(limit) = limit {
         text.push_str(&format!("limit {limit}\n"));
     }
-    if !loose.is_empty() {
-        text.push_str(&format!("loose {}\n", loose.join(" ")));
+    if !loose.classes.is_empty() {
+        text.push_str(&format!("loose {}\n", loose.classes.join(" ")));
+    }
+    for rule in loose.referenced {
+        text.push_str(&format!("loose {} by {}\n", rule.class, rule.by));
     }
     text
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sekai_catalog::LocalStore;
 use sekai_pipeline::metrics::NoRecorder;
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Segment, Stream};
+use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Loose, Segment, Stream};
 use sekai_pipeline::{BundleInput, MemoryDerivations, NoBundleIndexes, Options};
 use sekai_unity::{NoBlockCache, NoClasses};
 use sekai_wasm::{converters, row, run};
@@ -65,7 +65,7 @@ fn the_in_memory_run_writes_what_a_native_run_writes() {
         &Stream {
             converters: &converters,
             naming: &InBundle,
-            loose: &[],
+            loose: Loose::default(),
             store: &store,
             derivations: &MemoryDerivations::default(),
             indexes: &NoBundleIndexes,

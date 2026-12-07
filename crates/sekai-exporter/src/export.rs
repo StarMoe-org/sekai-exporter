@@ -11,7 +11,7 @@ use sekai_format::publication::Pointer;
 use sekai_game::obfuscation::deobfuscate;
 use sekai_pipeline::ledger::BundleLedger;
 use sekai_pipeline::metrics::Recorder;
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Segment, Stream, Streamed};
+use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Loose, Segment, Stream, Streamed};
 use sekai_pipeline::{BundleInput, Evaluation, NoBundleIndexes};
 use sekai_publish::{Binding, Layout, Plan, plan, tree};
 use sekai_unity::{BoundedBlockCache, ClassLayouts, NoClasses};
@@ -332,8 +332,8 @@ pub(crate) struct Source<'a> {
     pub(crate) inputs: Box<dyn Inputs + 'a>,
     /// The layouts of engine classes.
     pub(crate) classes: Box<dyn ClassLayouts>,
-    /// The classes whose objects no container path names are assets all the same.
-    pub(crate) loose: &'static [&'static str],
+    /// The objects that no container path names and that are assets all the same.
+    pub(crate) loose: Loose<'static>,
 }
 
 /// The source of an export: a client package when a class table comes with it, and otherwise a
@@ -357,7 +357,7 @@ pub(crate) fn directory(root: &Path) -> Result<Source<'_>, lexopt::Error> {
         manifest,
         inputs: Box::new(Directory { root }),
         classes: Box::new(NoClasses),
-        loose: &[],
+        loose: Loose::default(),
     })
 }
 

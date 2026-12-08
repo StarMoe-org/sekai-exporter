@@ -1016,7 +1016,8 @@ fn a_module_that_is_off_is_written_only_when_a_clip_switches_it() {
     assert_eq!(system["SizeModule"]["enabled"], json!(false));
     assert!(system.get("NoiseModule").is_none());
     assert_eq!(system["ColorModule"]["enabled"], json!(true));
-    // A field that is not a module is written whatever it holds.
+    // The fixture's `CollisionModule` stores no switch, so it is written as any field that is
+    // not a module.
     assert!(system.get("CollisionModule").is_some());
     // The model file is the same as without the modules.
     assert_eq!(
@@ -1104,6 +1105,57 @@ fn a_component_that_meets_a_game_object_of_another_bundle_is_unsupported() {
     *bundles.field(15, &["CollisionModule", "m_Planes"]) = list(vec![r_other(101)]);
     let error = convert(&bundles).expect_err("unsupported");
     assert_eq!(error.code, "unsupported");
+}
+
+#[test]
+fn a_reference_to_a_scene_keeps_the_keys_in_the_order_of_the_spec() {
+    let mut bundles = effects();
+    *bundles.field(3, &["template", "trackBinding"]) = r(13);
+    *bundles.field(4, &["template", "trackBinding"]) = r(15);
+    let asset = convert(&bundles).expect("an asset");
+    let document = String::from_utf8(file(&asset, "timeline")).unwrap();
+    assert!(document.contains(r#"{"$ref":{"scene":0,"node":"spark"}}"#));
+    assert!(document.contains(r#"{"$ref":{"scene":0,"node":"spark","class":"ParticleSystem"}}"#));
+}
+
+#[test]
+fn a_disabled_animator_says_so() {
+    let mut bundles = effects();
+    *bundles.field(12, &["m_Enabled"]) = u(0);
+    let asset = convert(&bundles).expect("an asset");
+    assert_eq!(
+        model(&asset)["nodes"][0]["extras"]["animatorEnabled"],
+        json!(false)
+    );
+}
+
+#[test]
+fn an_animator_whose_controller_is_not_an_animator_controller_is_unsupported() {
+    let mut bundles = effects();
+    *bundles.field(12, &["m_Controller"]) = r(40);
+    let error = convert(&bundles).expect_err("unsupported");
+    assert_eq!(error.code, "unsupported");
+    assert!(error.message.contains("controller"), "{}", error.message);
+}
+
+#[test]
+fn a_timeline_that_refers_to_a_component_of_another_bundle_is_unsupported() {
+    let mut bundles = effects();
+    *bundles.field(4, &["template", "prefab"]) = r_other(101);
+    let error = convert(&bundles).expect_err("unsupported");
+    assert_eq!(error.code, "unsupported");
+    assert!(error.message.contains("component"), "{}", error.message);
+}
+
+#[test]
+fn a_timeline_that_refers_to_an_unlisted_game_object_of_another_bundle_is_unsupported() {
+    let mut bundles = effects();
+    bundles.0.push(game_object(other(102), "loose", &[103]));
+    bundles.0.push(transform(other(103), 102, &[], 0));
+    *bundles.field(4, &["template", "prefab"]) = r_other(102);
+    let error = convert(&bundles).expect_err("unsupported");
+    assert_eq!(error.code, "unsupported");
+    assert!(error.message.contains("does not list"), "{}", error.message);
 }
 
 #[test]

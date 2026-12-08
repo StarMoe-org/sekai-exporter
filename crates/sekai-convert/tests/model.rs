@@ -674,7 +674,6 @@ fn a_form_may_draw_nothing_for_a_mesh_without_vertices() {
 fn custom_config() -> ModelConfig<'static> {
     ModelConfig {
         custom_attributes: true,
-        engine_shaders: false,
         ..base_config()
     }
 }

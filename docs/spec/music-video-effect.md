@@ -138,7 +138,7 @@ A component that stores no switch, such as a particle system, is enabled. The do
 | The walk reaches an object of a class other than those of §2 | Error `unsupported` |
 | The document refers to a component of a game object of another bundle, or to a game object of another bundle that the container of that bundle does not list | Error `unsupported` |
 | A listed component refers to a game object, or a component of one, of another bundle | Error `unsupported` |
-| A controller has parameters, state machine behaviours, more than one layer or transitions from any state; or its default state has transitions, plays a blend tree, changes the speed, the start or the side of its clip, or loops otherwise than its clip | Error `unsupported` |
+| A controller has parameters, state machine behaviours, more than one layer or transitions from any state; or its default state has transitions, plays a blend tree, changes the speed, the start or the side of its clip, turns on foot IK (`m_IKOnFeet`), or loops otherwise than its clip | Error `unsupported` |
 | An `Animator` names an object that is not a controller | Error `unsupported` |
 | A controller does not hold what its layer or state names, such as its default state | Error `malformed` |
 | An animation clip is one that clip binaries do not hold, or is malformed; a texture cannot be decoded | That error, as in the `music-video-timeline` form |

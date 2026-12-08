@@ -211,6 +211,12 @@ impl<'a> LooseObjects<'a> {
     /// The loose objects of the bundle `bundle` of `index`.
     fn of(index: &VersionIndex, bundle: usize, loose: Loose<'a>) -> Self {
         let mut referenced = HashSet::new();
+        if loose.referenced.is_empty() {
+            return Self {
+                classes: loose.classes,
+                referenced,
+            };
+        }
         let files = &index.bundles()[bundle].files;
         for (f, file) in files.iter().enumerate() {
             for object in &file.objects {

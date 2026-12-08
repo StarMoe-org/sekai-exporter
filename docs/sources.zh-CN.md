@@ -70,7 +70,7 @@
 
 `path` 是 APK 或 XAPK，`class_table` 是引擎类布局的 TPK 文件，`script_table` 是 gzip 压缩的脚本布局 JSON lines 文件，可以省略。player data 成为一个资源包 `player`。streaming assets 中的 cue sheet，即 `assets/` 下扩展名为 `.acb` 的文件，成为第二个资源包 `streamingassets`，其条目以它们在 `assets/` 下的路径命名。CRI 文件中只有它们会被某种形式读取：音频形式只用 cue sheet 自身的字节转换，因此 wave bank、工程文件和影片等其他 CRI 文件不读取。客户端还会不经下载、从 streaming assets 加载 Unity 资源包：既有客户端自己的资源包，例如客户端的字体，也有随安装包预先附带的下载资源包，它们保留下载时的文件头。每个这样的资源包都是安装包的一个资源包，名称取其 `AssetBundle` 对象给出的名称，排在前两个之后，按名称排序。安装包的内容是对每个资源包按上述顺序各写一行 `<资源包> <资源包的 SHA-256>` 后取的 SHA-256。版本名为 `<应用版本>-<内容的前 12 位十六进制>`，因此应用版本相同而内容不同的两个安装包是两个版本。
 
-player data 中有许多客户端不按路径加载即显示的精灵，例如称号的默认边框。精灵是客户端安装包的散置类：没有容器路径的精灵同样成为资产，命名为 `player/loose/Sprite/<精灵名>`。客户端还按路径加载材质，而材质使用的贴图常常没有自己的容器路径，例如 Live 中角色脚下的十字影子。因此，没有容器路径的贴图（`Texture2D`、`Cubemap`、`Texture2DArray` 或 `Texture3D`）若被有容器路径的材质引用，同样成为资产，命名为 `player/loose/<类名>/<贴图名>`，例如 `player/loose/Texture2D/shadow`。同名的对象按[命名规则](architecture.zh-CN.md#身份)以 path ID 与序列化文件区分。
+player data 中有许多客户端不按路径加载即显示的精灵，例如称号的默认边框。精灵是客户端安装包的散置类：没有容器路径的精灵同样成为资产，命名为 `player/loose/Sprite/<精灵名>`。客户端还按路径加载材质，而材质使用的贴图常常没有自己的容器路径，例如 Live 中角色脚下的十字影子。因此，没有容器路径的贴图（`Texture2D`、`Cubemap`、`Texture2DArray` 或 `Texture3D`）若被同一资源包中有容器路径的材质引用，同样成为资产，命名为 `player/loose/<类名>/<贴图名>`，例如 `player/loose/Texture2D/shadow`。同名的对象按[命名规则](architecture.zh-CN.md#身份)以 path ID 与序列化文件区分。
 
 ## 版本发现
 

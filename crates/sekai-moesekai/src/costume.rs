@@ -96,6 +96,7 @@ const PART: ModelConfig<'static> = ModelConfig {
     material_keys: None,
     skip_empty_meshes: false,
     engine_mesh_materials: false,
+    custom_attributes: false,
 };
 
 /// Whether the component document of a part lists `component`.

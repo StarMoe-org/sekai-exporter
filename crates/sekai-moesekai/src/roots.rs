@@ -131,19 +131,47 @@ const STAGE_PREFABS: &[(&str, &str)] = &[
     ("/live_pv/model/stage_decoration/", "decoration.prefab"),
 ];
 
+/// The prefab the game loads from each bundle of a camera decoration of the music videos, as in
+/// [`STAGE_PREFABS`].
+const CAMERA_DECORATION_PREFABS: &[(&str, &str)] =
+    &[("/live_pv/model/camera_decoration/", "decoration.prefab")];
+/// The prefab the game loads from each bundle of the penlights of the music videos, as in
+/// [`STAGE_PREFABS`].
+const PENLIGHT_PREFABS: &[(&str, &str)] = &[("/live_pv/model/penlight/", "penlight.prefab")];
+
 /// The roots of the `music-video-stage` form: the prefabs of the stages and the stage decorations of
 /// the music videos.
 pub fn music_video_stage(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
-    object.class_id == GAME_OBJECT && paths.iter().any(|path| is_stage_prefab(path))
+    is_bundle_prefab(object, paths, STAGE_PREFABS)
 }
 
-fn is_stage_prefab(path: &str) -> bool {
-    let path = path.to_ascii_lowercase();
-    STAGE_PREFABS.iter().any(|(directory, file)| {
-        path.split_once(directory)
-            .and_then(|(_, below)| below.split_once('/'))
-            .is_some_and(|(bundle, prefab)| !bundle.is_empty() && prefab == *file)
-    })
+/// The roots of the `music-video-camera-decoration` form: the prefabs of the camera decorations of
+/// the music videos.
+pub fn music_video_camera_decoration(
+    object: &ObjectIndex,
+    _script: Option<&str>,
+    paths: &[String],
+) -> bool {
+    is_bundle_prefab(object, paths, CAMERA_DECORATION_PREFABS)
+}
+
+/// The roots of the `music-video-penlight` form: the prefabs of the penlights of the music videos.
+pub fn music_video_penlight(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
+    is_bundle_prefab(object, paths, PENLIGHT_PREFABS)
+}
+
+/// Whether `object` is a game object whose container path is `…/<directory><bundle>/<file>`, without
+/// regard to case, for one of `prefabs`, with `<bundle>` one path segment.
+fn is_bundle_prefab(object: &ObjectIndex, paths: &[String], prefabs: &[(&str, &str)]) -> bool {
+    object.class_id == GAME_OBJECT
+        && paths.iter().any(|path| {
+            let path = path.to_ascii_lowercase();
+            prefabs.iter().any(|(directory, file)| {
+                path.split_once(directory)
+                    .and_then(|(_, below)| below.split_once('/'))
+                    .is_some_and(|(bundle, prefab)| !bundle.is_empty() && prefab == *file)
+            })
+        })
 }
 
 /// The script of the data of a music video.

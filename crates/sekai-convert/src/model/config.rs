@@ -20,6 +20,12 @@ pub struct ModelConfig<'a> {
     /// which then join the file though no mesh of the file is drawn with them. Without it the
     /// node says which mesh of the engine it draws and nothing of its materials.
     pub engine_mesh_materials: bool,
+    /// Whether the vertex channels that glTF's attribute of their kind cannot hold are written
+    /// as attributes of the application: the normals of a mesh of which one is not of unit
+    /// length as `_NORMAL`, and the texture coordinates from the first set that does not have
+    /// two components on as `_TEXCOORD_<n>`. Without it such normals are written as `NORMAL`,
+    /// and such texture coordinates fail the file.
+    pub custom_attributes: bool,
 }
 
 /// The keys a form adds to the extras of each node, such as the identity of its source object.

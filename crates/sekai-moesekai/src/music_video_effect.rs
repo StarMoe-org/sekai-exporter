@@ -351,14 +351,20 @@ impl Scenes {
             return Ok(Some(json!({ "container": path }).to_string()));
         }
         let (scene, path) = self.place(game_object, cx)?;
-        let reference = match object.class_id {
-            GAME_OBJECT | TRANSFORM | RECT_TRANSFORM if path.is_empty() => {
-                json!({ "scene": scene })
-            }
-            GAME_OBJECT | TRANSFORM | RECT_TRANSFORM => json!({ "scene": scene, "node": path }),
-            _ => json!({ "scene": scene, "node": path, "class": object.class }),
-        };
-        Ok(Some(reference.to_string()))
+        // Written by hand so that the keys keep the order of the spec: scene, node, class.
+        let mut reference = format!(r#"{{"scene":{scene}"#);
+        let node = !matches!(object.class_id, GAME_OBJECT | TRANSFORM | RECT_TRANSFORM);
+        if node || !path.is_empty() {
+            reference.push_str(&format!(r#","node":{}"#, serde_json::Value::from(path)));
+        }
+        if node {
+            reference.push_str(&format!(
+                r#","class":{}"#,
+                serde_json::Value::from(object.class.as_str())
+            ));
+        }
+        reference.push('}');
+        Ok(Some(reference))
     }
 }
 
@@ -484,7 +490,8 @@ fn start_clip(animator: &Object, cx: &dyn Context) -> Result<Option<ObjectId>, C
         .all(|name| state.get(name).and_then(Value::as_u64) == Some(0));
     if !plain {
         return Err(unsupported(
-            "the state an animator starts in changes the speed, the start or the side of its clip",
+            "the state an animator starts in changes the speed, the start or the side of its clip, \
+             or turns on foot IK",
         ));
     }
     let trees = list(state, "m_BlendTreeConstantIndexArray")?;

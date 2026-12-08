@@ -150,10 +150,8 @@ pub struct Stream<'a> {
     pub converters: &'a [Box<dyn Converter>],
     /// How roots are named.
     pub naming: &'a dyn Naming,
-    /// The classes whose objects without a container path are roots all the same, with the
-    /// logical path that [`loose_path`] gives them. Any other object without a container path
-    /// is never a root.
-    pub loose: &'a [&'a str],
+    /// The objects without a container path that are roots all the same.
+    pub loose: Loose<'a>,
     /// The store of documents and member files.
     pub store: &'a dyn Store,
     /// The records of earlier derivations.
@@ -178,6 +176,87 @@ pub struct Stream<'a> {
     /// The most memory an asset may be estimated to need, in bytes. An asset estimated to need
     /// more fails with the error `too_large` without being converted.
     pub limit: Option<u64>,
+}
+
+/// The loose objects: those that are roots although no container path names them, with the
+/// logical path that [`loose_path`] gives them. An object without a name is never loose, and any
+/// other object without a container path is never a root.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Loose<'a> {
+    /// The classes whose every object without a container path is loose.
+    pub classes: &'a [&'a str],
+    /// Objects that are loose when an object that a container path names refers to them.
+    pub referenced: &'a [Referenced<'a>],
+}
+
+/// A rule of loose objects: the objects of the class `class` that an object of the class `by`
+/// refers to directly, when a container path names the referring object and both are in the same
+/// bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Referenced<'a> {
+    /// The class of the loose objects.
+    pub class: &'a str,
+    /// The class of the objects that refer to them.
+    pub by: &'a str,
+}
+
+/// The loose objects of one bundle, by [`Loose`].
+struct LooseObjects<'a> {
+    classes: &'a [&'a str],
+    /// The objects that [`Loose::referenced`] makes loose, as (file, path ID).
+    referenced: HashSet<(usize, i64)>,
+}
+
+impl<'a> LooseObjects<'a> {
+    /// The loose objects of the bundle `bundle` of `index`.
+    fn of(index: &VersionIndex, bundle: usize, loose: Loose<'a>) -> Self {
+        let mut referenced = HashSet::new();
+        if loose.referenced.is_empty() {
+            return Self {
+                classes: loose.classes,
+                referenced,
+            };
+        }
+        let files = &index.bundles()[bundle].files;
+        for (f, file) in files.iter().enumerate() {
+            for object in &file.objects {
+                let refers = |rule: &Referenced<'_>| rule.by == object.class;
+                if !loose.referenced.iter().any(refers)
+                    || index.container_paths(bundle, f, object.path_id).is_empty()
+                {
+                    continue;
+                }
+                let from = ObjectId {
+                    bundle,
+                    file: f,
+                    path_id: object.path_id,
+                };
+                for &p in &object.references {
+                    let Ok(Resolved::Object(to)) = index.resolve(from, p) else {
+                        continue;
+                    };
+                    let Some(position) = index.position(to).filter(|_| to.bundle == bundle) else {
+                        continue;
+                    };
+                    let class = files[to.file].objects[position].class.as_str();
+                    let applies = |rule: &Referenced<'_>| refers(rule) && rule.class == class;
+                    if loose.referenced.iter().any(applies) {
+                        referenced.insert((to.file, to.path_id));
+                    }
+                }
+            }
+        }
+        Self {
+            classes: loose.classes,
+            referenced,
+        }
+    }
+
+    /// Whether `object` of the file `file` is loose, when no container path names it.
+    fn contains(&self, file: usize, object: &ObjectIndex) -> bool {
+        self.classes.contains(&object.class.as_str())
+            || self.referenced.contains(&(file, object.path_id))
+    }
 }
 
 /// A reference that leaves the window of its unit for a file of another bundle.
@@ -883,40 +962,43 @@ fn count_reads(tallies: &mut BTreeMap<usize, Tally>, units: &Units<'_>, document
     }
 }
 
-/// The logical path of `object` of the bundle `unit`, whose container paths are `paths`, in the
-/// directory of that bundle: from its first container path or, for an object without one, as
-/// [`loose_path`] gives it with the classes `loose`. An object without a logical path is never a
-/// root.
+/// The logical path of `object` of the file `file` of the bundle `unit`, whose container paths are
+/// `paths`, in the directory of that bundle: from its first container path or, for an object
+/// without one that is one of the objects `loose`, as [`loose_path`] gives it. An object without
+/// a logical path is never a root.
 fn object_logical<'i>(
     unit: &str,
+    file: usize,
     object: &ObjectIndex,
     paths: &'i [String],
-    loose: &[&str],
+    loose: &LooseObjects<'_>,
 ) -> Option<Cow<'i, str>> {
     match paths.iter().min() {
         Some(path) => Some(path_in_bundle(unit, logical_path(path))),
-        None => loose_path(&object.class, object.name.as_deref(), loose)
+        None if loose.contains(file, object) => loose_path(&object.class, object.name.as_deref())
             .map(|logical| path_in_bundle(unit, &logical).into_owned().into()),
+        None => None,
     }
 }
 
 /// Whether one of `converters` has a root in the unit of `bundle`, whose window holds the bundles
 /// `window` of `index`: an object of `bundle` with a logical path, as [`object_logical`] gives it
-/// with the classes `loose`, that the converter takes as a root, or a file of `bundle` that it
+/// with the objects `loose`, that the converter takes as a root, or a file of `bundle` that it
 /// takes as a root, as [`plan_unit`] finds them.
 pub(crate) fn has_roots(
     index: &VersionIndex,
     bundle: usize,
     window: &BTreeSet<usize>,
     converters: &[&dyn Converter],
-    loose: &[&str],
+    loose: Loose<'_>,
 ) -> bool {
     let unit = &index.bundles()[bundle].name;
+    let loose = LooseObjects::of(index, bundle, loose);
     let mut files = index.bundles()[bundle].files.iter().enumerate();
     let object_root = files.any(|(f, file)| {
         file.objects.iter().enumerate().any(|(o, object)| {
             let paths = index.container_paths(bundle, f, object.path_id);
-            if object_logical(unit, object, paths, loose).is_none() {
+            if object_logical(unit, f, object, paths, &loose).is_none() {
                 return false;
             }
             let script = script_within(index, unit, bundle, f, o, window, &mut BTreeSet::new());
@@ -1008,11 +1090,12 @@ pub(crate) fn plan_unit<'a>(
         tally.open(unit, index.bundles()[bundle].resources.len() as u64);
     }
     let mut found = Vec::new();
+    let loose = LooseObjects::of(index, bundle, stream.loose);
     for (f, file) in index.bundles()[bundle].files.iter().enumerate() {
         let named = eval::named_file(&index.bundles()[bundle], f);
         for (o, object) in file.objects.iter().enumerate() {
             let paths = index.container_paths(bundle, f, object.path_id);
-            let logical = object_logical(unit, object, paths, stream.loose);
+            let logical = object_logical(unit, f, object, paths, &loose);
             if logical.is_none() && tally.is_none() {
                 continue;
             }

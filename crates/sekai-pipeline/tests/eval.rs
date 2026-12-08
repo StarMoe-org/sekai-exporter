@@ -15,7 +15,7 @@ use sekai_convert::{
 };
 use sekai_format::AssetDocument;
 use sekai_pipeline::metrics::NoRecorder;
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Segment, Stream};
+use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Loose, Segment, Stream};
 use sekai_pipeline::{
     BundleInput, Evaluation, Fusion, MemoryDerivations, NoBundleIndexes, Options,
 };
@@ -68,7 +68,7 @@ fn evaluate(
     let stream = Stream {
         converters,
         naming: &InBundle,
-        loose: &[],
+        loose: Loose::default(),
         store: &store,
         derivations,
         indexes: &NoBundleIndexes,

@@ -10,7 +10,7 @@ use sekai_convert::{
 };
 use sekai_format::{AssetDocument, SourceResource};
 use sekai_pipeline::metrics::NoRecorder;
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Segment, Stream, Streamed};
+use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Loose, Segment, Stream, Streamed};
 use sekai_pipeline::{BundleInput, MemoryDerivations, NoBundleIndexes, Options};
 use sekai_unity::{NoBlockCache, NoClasses, StoredFile, store_files};
 use sha2::{Digest, Sha256};
@@ -113,7 +113,7 @@ fn evaluate(root: &Path, text: &[u8]) -> (Streamed, LocalStore) {
     let stream = Stream {
         converters: &converters,
         naming: &InBundle,
-        loose: &[],
+        loose: Loose::default(),
         store: &store,
         derivations: &derivations,
         indexes: &NoBundleIndexes,

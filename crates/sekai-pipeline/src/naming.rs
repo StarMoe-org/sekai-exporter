@@ -48,14 +48,11 @@ pub fn path_in_bundle<'a>(bundle: &str, logical: &'a str) -> Cow<'a, str> {
     }
 }
 
-/// The logical path of an object without a container path, of the class `class` and named
-/// `name`: `loose/<class>/<name>` when its class is one of `classes`, and none for an object
-/// without a name.
-pub fn loose_path(class: &str, name: Option<&str>, classes: &[&str]) -> Option<String> {
+/// The logical path of a loose object, one that is a root without a container path, of the class
+/// `class` and named `name`: `loose/<class>/<name>`, and none for an object without a name.
+pub fn loose_path(class: &str, name: Option<&str>) -> Option<String> {
     let name = name.filter(|name| !name.is_empty())?;
-    classes
-        .contains(&class)
-        .then(|| format!("loose/{class}/{name}"))
+    Some(format!("loose/{class}/{name}"))
 }
 
 /// A root of a bundle that needs a name.
@@ -263,15 +260,17 @@ mod tests {
     }
 
     #[test]
-    fn a_loose_object_of_a_named_class_is_named_by_class_and_name() {
-        let classes = ["Sprite"];
+    fn a_loose_object_is_named_by_class_and_name() {
         assert_eq!(
-            loose_path("Sprite", Some("frame"), &classes).as_deref(),
+            loose_path("Sprite", Some("frame")).as_deref(),
             Some("loose/Sprite/frame")
         );
-        assert_eq!(loose_path("Texture2D", Some("frame"), &classes), None);
-        assert_eq!(loose_path("Sprite", Some(""), &classes), None);
-        assert_eq!(loose_path("Sprite", None, &classes), None);
+        assert_eq!(
+            loose_path("Texture2D", Some("frame")).as_deref(),
+            Some("loose/Texture2D/frame")
+        );
+        assert_eq!(loose_path("Sprite", Some("")), None);
+        assert_eq!(loose_path("Sprite", None), None);
     }
 
     #[test]

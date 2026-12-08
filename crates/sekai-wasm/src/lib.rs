@@ -20,7 +20,7 @@ use sekai_convert::Converter;
 use sekai_game::obfuscation::deobfuscate;
 use sekai_pipeline::metrics::NoRecorder;
 use sekai_pipeline::objects::{self as documents, Source};
-use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Segment, Stream};
+use sekai_pipeline::stream::{self, Entry, InBundle, Inputs, Loose, Segment, Stream};
 use sekai_pipeline::{BundleInput, Options, Output};
 use sekai_unity::document::Payloads;
 use sekai_unity::{BlockCache, BoundedBlockCache, NoClasses};
@@ -84,7 +84,7 @@ fn evaluation<'a>(
     Stream {
         converters,
         naming: &InBundle,
-        loose: &[],
+        loose: Loose::default(),
         store,
         derivations,
         indexes,

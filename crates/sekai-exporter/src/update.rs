@@ -24,7 +24,7 @@ use sekai_pipeline::reuse::{self, Reuse, UnitResult};
 use sekai_pipeline::state::{
     BundleState, MemoryFiles, RegionState, Root, StateFiles, TableOutput, Written,
 };
-use sekai_pipeline::stream::{self, Entry, InBundle, Segment, Stream};
+use sekai_pipeline::stream::{self, Entry, InBundle, Loose, Segment, Stream};
 use sekai_pipeline::tables::{Built, TableStage};
 use sekai_publish::patch::{self, Change, Edition, Lookup, Previous};
 use sekai_publish::{Binding, Layout, Object, Publication};
@@ -376,8 +376,8 @@ pub(crate) struct Supply {
     pub(crate) source: Box<dyn Source>,
     /// The layouts of the engine classes and scripts that the bundles store without them.
     pub(crate) classes: Box<dyn ClassLayouts>,
-    /// The classes whose objects no container path names are assets all the same.
-    pub(crate) loose: &'static [&'static str],
+    /// The objects that no container path names and that are assets all the same.
+    pub(crate) loose: Loose<'static>,
 }
 
 /// The supply of `run`: the client package of `region` with `--client`, and otherwise its
@@ -393,7 +393,7 @@ fn open_source(run: &Run<'_>, region: Region, secrets: &Secrets) -> Result<Suppl
     Ok(Supply {
         source,
         classes: Box::new(NoClasses),
-        loose: &[],
+        loose: Loose::default(),
     })
 }
 
@@ -405,13 +405,13 @@ fn converters_of(region: &Region, secrets: &Secrets) -> Result<Vec<Box<dyn Conve
     Ok(converters(hca_key))
 }
 
-/// What the assets of a run with `converters`, the class layouts `classes` and the loose classes
+/// What the assets of a run with `converters`, the class layouts `classes` and the loose objects
 /// `loose` follow from besides its inputs, by part: the identity of the evaluation of its units
 /// and, when it builds assets from tables, the form and version of each table converter.
 fn evaluation_identity(
     converters: &[Box<dyn Converter>],
     classes: &dyn ClassLayouts,
-    loose: &[&str],
+    loose: Loose<'_>,
     tables: bool,
 ) -> BTreeMap<String, String> {
     let mut identity = reuse::evaluation_identity(converters, classes, LIMIT, loose);
@@ -720,8 +720,8 @@ struct Opened {
     source: Box<dyn Source>,
     /// The layouts of the engine classes and scripts of the bundles of the source.
     classes: Box<dyn ClassLayouts>,
-    /// The classes whose objects no container path names are assets all the same.
-    loose: &'static [&'static str],
+    /// The objects that no container path names and that are assets all the same.
+    loose: Loose<'static>,
     tables: Option<Tables>,
     /// The local store, which keeps the objects of the run and caches those of the site.
     store: LocalStore,

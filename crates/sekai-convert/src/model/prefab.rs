@@ -78,6 +78,12 @@ impl Node {
         &self.name
     }
 
+    /// The path of the game object below the root, as component documents write it: the empty
+    /// string for the root.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
     /// The local transform of the game object, in the frame of the model file: the change of
     /// basis of model files applied to its position and rotation.
     pub fn pose(&self) -> Pose {

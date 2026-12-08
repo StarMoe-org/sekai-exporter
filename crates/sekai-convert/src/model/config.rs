@@ -26,6 +26,10 @@ pub struct ModelConfig<'a> {
     /// two components on as `_TEXCOORD_<n>`. Without it such normals are written as `NORMAL`,
     /// and such texture coordinates fail the file.
     pub custom_attributes: bool,
+    /// Whether a material whose shader is an object of the engine's own resources, which no
+    /// bundle holds, is written with that shader's file and path ID in `engineShader` and no
+    /// shader name. Without it such a shader fails the file as a missing object.
+    pub engine_shaders: bool,
 }
 
 /// The keys a form adds to the extras of each node, such as the identity of its source object.

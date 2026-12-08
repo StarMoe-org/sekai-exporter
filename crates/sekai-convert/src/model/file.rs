@@ -31,6 +31,25 @@ pub struct ModelFile {
     pub images: Vec<Member>,
 }
 
+/// Meshes and materials that a form writes into a model file though no renderer of its scenes
+/// need draw them, for its components to refer to.
+#[derive(Debug, Clone, Default)]
+pub struct Unattached {
+    /// The meshes, each written as a glTF mesh without materials.
+    pub meshes: Vec<ObjectId>,
+    /// The materials, with their textures.
+    pub materials: Vec<ObjectId>,
+}
+
+/// Where a model file holds the meshes and materials of [`Unattached`].
+#[derive(Debug, Clone, Default)]
+pub struct Placed {
+    /// The glTF mesh of each mesh, drawn without materials.
+    pub meshes: BTreeMap<ObjectId, usize>,
+    /// The glTF material of each material.
+    pub materials: BTreeMap<ObjectId, usize>,
+}
+
 /// The model file of `prefab`, specified in `docs/spec/model.md`: one scene, without a name,
 /// whose only node is the root.
 pub fn model_file(
@@ -38,7 +57,7 @@ pub fn model_file(
     config: &ModelConfig<'_>,
     cx: &dyn Context,
 ) -> Result<ModelFile, ConvertError> {
-    write(&[prefab], None, config, cx)
+    write(&[prefab], None, None, config, cx).map(|(file, _)| file)
 }
 
 /// The model file of several prefabs, specified in `docs/spec/model.md`: one scene for each,
@@ -53,17 +72,34 @@ pub fn model_scenes(
     if shown >= prefabs.len() {
         return Err(malformed("the scene shown first is not one of the scenes"));
     }
-    write(prefabs, Some(shown), config, cx)
+    write(prefabs, Some(shown), None, config, cx).map(|(file, _)| file)
+}
+
+/// The model file of several prefabs, as [`model_scenes`] writes it, with the meshes and
+/// materials of `unattached` after those the renderers draw, and where the file holds them.
+pub fn model_scenes_with(
+    prefabs: &[&Prefab],
+    shown: usize,
+    unattached: &Unattached,
+    config: &ModelConfig<'_>,
+    cx: &dyn Context,
+) -> Result<(ModelFile, Placed), ConvertError> {
+    if shown >= prefabs.len() {
+        return Err(malformed("the scene shown first is not one of the scenes"));
+    }
+    write(prefabs, Some(shown), Some(unattached), config, cx)
 }
 
 /// The model file of `prefabs`, with named scenes and the scene shown first when `shown` is
-/// given, and otherwise with unnamed scenes and the first shown first.
+/// given, and otherwise with unnamed scenes and the first shown first; and the meshes and
+/// materials of `unattached`, with where the file holds them.
 fn write(
     prefabs: &[&Prefab],
     shown: Option<usize>,
+    unattached: Option<&Unattached>,
     config: &ModelConfig<'_>,
     cx: &dyn Context,
-) -> Result<ModelFile, ConvertError> {
+) -> Result<(ModelFile, Placed), ConvertError> {
     let mut seen = BTreeSet::new();
     for prefab in prefabs {
         if prefab.nodes.iter().any(|node| !seen.insert(node.object)) {
@@ -99,7 +135,18 @@ fn write(
             nodes: vec![offset],
         });
     }
-    builder.finish(nodes, scenes, shown.unwrap_or(0))
+    let mut placed = Placed::default();
+    if let Some(unattached) = unattached {
+        for &mesh in &unattached.meshes {
+            let index = builder.mesh(mesh, Vec::new(), None)?;
+            placed.meshes.insert(mesh, index);
+        }
+        for &material in &unattached.materials {
+            let index = builder.materials.material(material, config, cx)?;
+            placed.materials.insert(material, index);
+        }
+    }
+    Ok((builder.finish(nodes, scenes, shown.unwrap_or(0))?, placed))
 }
 
 /// The node of a game object, without its mesh.

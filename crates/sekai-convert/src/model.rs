@@ -19,9 +19,9 @@ mod prefab;
 mod read;
 mod shader;
 
-pub use components::component_document;
+pub use components::{Outside, component_document, outside_references, scene_component_documents};
 pub use config::{MaterialKeys, ModelConfig, NodeKeys};
-pub use file::{ModelFile, model_file, model_scenes};
+pub use file::{ModelFile, Placed, Unattached, model_file, model_scenes, model_scenes_with};
 pub use mesh::{MeshTriangles, mesh_triangles};
 pub use prefab::{Node, Pose, Prefab};
 pub use shader::{Blend, ParsedShader, Pass, ShaderProperty, StateValue, SubShader};

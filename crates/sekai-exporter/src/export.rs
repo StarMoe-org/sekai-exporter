@@ -204,6 +204,7 @@ fn costume() -> Vec<Box<dyn Converter>> {
 #[cfg(feature = "music-video")]
 fn music_video() -> Vec<Box<dyn Converter>> {
     use sekai_moesekai::music_video::{MusicVideoData, MusicVideoTimeline};
+    use sekai_moesekai::music_video_effect::MusicVideoEffect;
     use sekai_moesekai::music_video_stage::{
         MusicVideoCameraDecoration, MusicVideoPenlight, MusicVideoStage,
     };
@@ -213,6 +214,7 @@ fn music_video() -> Vec<Box<dyn Converter>> {
         Box::new(MusicVideoStage),
         Box::new(MusicVideoCameraDecoration),
         Box::new(MusicVideoPenlight),
+        Box::new(MusicVideoEffect),
     ]
 }
 
@@ -220,8 +222,8 @@ fn music_video() -> Vec<Box<dyn Converter>> {
 fn music_video() -> Vec<Box<dyn Converter>> {
     use sekai_convert::roots::Absent;
     use sekai_moesekai::roots::{
-        music_video_camera_decoration, music_video_data, music_video_penlight, music_video_stage,
-        music_video_timeline,
+        music_video_camera_decoration, music_video_data, music_video_effect, music_video_penlight,
+        music_video_stage, music_video_timeline,
     };
     vec![
         Absent::boxed("music-video-data", music_video_data),
@@ -232,6 +234,7 @@ fn music_video() -> Vec<Box<dyn Converter>> {
             music_video_camera_decoration,
         ),
         Absent::boxed("music-video-penlight", music_video_penlight),
+        Absent::boxed("music-video-effect", music_video_effect),
     ]
 }
 

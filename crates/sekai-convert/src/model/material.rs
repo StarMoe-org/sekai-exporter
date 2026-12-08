@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sekai_format::gltf::{
-    self, Keywords, MaterialExtras, Named, Pbr, Sampler, TextureInfo, TextureInfoExtensions,
-    TextureProperty, TextureTransform, UnityMaterial,
+    self, EngineShader, Keywords, MaterialExtras, Named, Pbr, Sampler, TextureInfo,
+    TextureInfoExtensions, TextureProperty, TextureTransform, UnityMaterial,
 };
 use sekai_format::number::Number;
 use serde_json::Value as Json;
@@ -121,8 +121,10 @@ impl Materials {
         self.transformed |= base_color_texture
             .as_ref()
             .is_some_and(|info| info.extensions.is_some());
+        let (shader, engine_shader) = self.shader(id, fields, config, cx)?;
         let unity = UnityMaterial {
-            shader: self.shader(id, fields, cx)?,
+            shader,
+            engine_shader,
             render_queue: integer(fields, "m_CustomRenderQueue")?,
             keywords: Keywords {
                 valid: strings(fields, "m_ValidKeywords")?,
@@ -202,23 +204,35 @@ impl Materials {
         Ok(index)
     }
 
-    /// The name of the shader of the material `from`.
+    /// The name of the shader of the material `from`, or, when the form chooses so and the
+    /// shader is an object of the engine's own resources, that object.
     fn shader(
         &mut self,
         from: ObjectId,
         fields: &Value,
+        config: &ModelConfig<'_>,
         cx: &dyn Context,
-    ) -> Result<Option<String>, ConvertError> {
-        let Some(id) = cx.resolve(from, reference(fields, "m_Shader")?)? else {
-            return Ok(None);
+    ) -> Result<(Option<String>, Option<EngineShader>), ConvertError> {
+        let stored = reference(fields, "m_Shader")?;
+        if config.engine_shaders
+            && let Some(engine) = cx.engine_object(from, stored)?
+        {
+            let shader = EngineShader {
+                file: engine.file,
+                path_id: engine.path_id.to_string(),
+            };
+            return Ok((None, Some(shader)));
+        }
+        let Some(id) = cx.resolve(from, stored)? else {
+            return Ok((None, None));
         };
         if let Some(known) = self.shaders.get(&id) {
-            return Ok(Some(known.clone()));
+            return Ok((Some(known.clone()), None));
         }
         let shader = cx.object(id)?;
         let name = string(field(&shader.fields, "m_ParsedForm")?, "m_Name")?.to_owned();
         self.shaders.insert(id, name.clone());
-        Ok(Some(name))
+        Ok((Some(name), None))
     }
 
     /// Moves the materials, textures, samplers and images into `document` and returns the images
@@ -250,8 +264,9 @@ impl Materials {
 }
 
 /// The keys of a material's extras that say what the material stores.
-const STORED_KEYS: [&str; 7] = [
+const STORED_KEYS: [&str; 8] = [
     "shader",
+    "engineShader",
     "renderQueue",
     "keywords",
     "textures",

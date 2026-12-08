@@ -72,6 +72,7 @@ impl Converter for SiteModel {
             skip_empty_meshes: false,
             engine_mesh_materials: false,
             custom_attributes: false,
+            engine_shaders: false,
         };
         let scenes: Vec<&Prefab> = prefabs.iter().collect();
         let model = model_scenes(&scenes, package.shown, &config, cx)?;

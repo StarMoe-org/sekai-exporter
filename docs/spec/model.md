@@ -34,6 +34,10 @@ A form may choose that the vertex channels that glTF's attribute of their kind c
 
 Values are mapped as those of their kind (section 4). Without that choice the normals are written as `NORMAL` whatever their length, and a set of texture coordinates that does not have two components is an error (section 3).
 
+A form may choose that a material whose shader is an object of the engine's own resources, which no bundle holds, names that object: its `extras.unity` has `engineShader`, `{ "file": <that file>, "pathId": "<decimal path id>" }`, and `shader` is `null`. Without that choice such a shader is an error, that of a missing object (section 3).
+
+A form may add to a file of several prefabs meshes and materials that no renderer of the file draws, for other members of its asset to refer to by their index in the file. Each such mesh is one glTF mesh, after those the renderers draw, whose primitives have no material; it shares the accessors of the mesh when a renderer draws it too. Each such material is written as the others, with its textures, after those the renderers use, unless the file holds it already.
+
 A mesh has one bind pose for each bone slot, and its vertices weigh on slots. When the mesh stores a bone name hash for each slot (`m_BoneNameHashes`), the hash is the CRC-32 of the bone's path below the prefab root, written as [component documents](component-documents.md) write node paths. Each slot binds to a node of the model:
 
 1. when the mesh stores a hash for each slot, the first node in depth-first order whose path has the slot's hash;
@@ -61,6 +65,7 @@ A morph target's glTF weight is the Unity channel weight divided by its full wei
 | Key | Value |
 |---|---|
 | `shader` | The name of the shader (`m_ParsedForm.m_Name`), or `null` when the material has none |
+| `engineShader` | The shader, when it is an object of the engine's own resources and the form chooses so (above). Absent otherwise |
 | `renderQueue` | `m_CustomRenderQueue` |
 | `keywords` | `{ "valid": […], "invalid": […] }`, from `m_ValidKeywords` and `m_InvalidKeywords` |
 | `textures` | Each texture property of `m_SavedProperties`, by name: `{ "texture": <index or null>, "scale": [x, y], "offset": [x, y] }`. `texture` is the index of a glTF texture, and is `null` when the property has no `Texture2D` or its image is a high dynamic range image |
@@ -129,4 +134,4 @@ The mapping above is the change of basis from Unity's coordinates to those of gl
 
 ## 6. Version
 
-Format version: 2. Version 2 draws no mesh for a skinned renderer that cannot be posed, where version 1 failed the asset. A change to any of the above changes the version of every asset form that uses the format. The choices to draw nothing for a mesh without vertices, to name the materials of a renderer of a mesh of the engine and to write the attributes of the application are made by each form, and leave the files of the forms that do not make them as they were.
+Format version: 2. Version 2 draws no mesh for a skinned renderer that cannot be posed, where version 1 failed the asset. A change to any of the above changes the version of every asset form that uses the format. The choices to draw nothing for a mesh without vertices, to name the materials of a renderer of a mesh of the engine, to write the attributes of the application, to name a shader of the engine and to add meshes and materials that no renderer draws are made by each form, and leave the files of the forms that do not make them as they were.

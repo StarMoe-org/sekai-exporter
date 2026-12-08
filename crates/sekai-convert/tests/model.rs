@@ -842,6 +842,32 @@ fn texture_coordinates_of_other_than_two_components_fail_the_file_without_the_ch
     );
 }
 
+#[test]
+fn texture_coordinates_that_are_not_floats_of_up_to_four_components_fail_the_file_with_the_choice()
+{
+    let error = |file: &File| {
+        let error = file_glb(file, &custom_config()).err().expect("an error");
+        assert_eq!(error.code, "unsupported");
+        error.message
+    };
+    // Five components.
+    let message = error(&channel_part(SHORT_NORMALS, &[2, 5]));
+    assert!(message.contains("format 0 and 5 components"), "{message}");
+    // Half floats.
+    let mut file = channel_part(SHORT_NORMALS, &[2, 4]);
+    let mesh = file.0.iter_mut().find(|o| o.id.path_id == 5).unwrap();
+    let Value::Array(channels) = get_mut(get_mut(&mut mesh.fields, "m_VertexData"), "m_Channels")
+    else {
+        panic!("the channels are not a list")
+    };
+    *get_mut(&mut channels[5], "format") = u(1);
+    let message = error(&file);
+    assert!(message.contains("format 1 and 4 components"), "{message}");
+    // A set after a missing set.
+    let message = error(&channel_part(SHORT_NORMALS, &[2, 0, 4]));
+    assert!(message.contains("follows a missing set"), "{message}");
+}
+
 /// The structure `value` without its field `name`.
 fn remove(value: &mut Value, name: &str) {
     let Value::Struct(fields) = value else {

@@ -1063,7 +1063,11 @@ mod tests {
 
     impl Work {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("sekai-{name}-{}", std::process::id()));
+            // Tests run in parallel in one process, and some share a name.
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let n = NEXT.fetch_add(1, Ordering::SeqCst);
+            let root =
+                std::env::temp_dir().join(format!("sekai-{name}-{}-{n}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             let store = LocalStore::open(root.join("store")).unwrap();
             let catalog = Catalog::open_or_rebuild(&root.join("catalog.redb"), &store).unwrap();

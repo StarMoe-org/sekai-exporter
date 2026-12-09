@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map};
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -29,8 +30,64 @@ const RECORD_BATCH: usize = 1024;
 /// How long a bundle whose download failed in a way that trying again can change waits before
 /// each further download, once the retries of its source are spent. A source retries within
 /// seconds; these pauses outlast a connection or a host that stalls for minutes, so that one
-/// bundle does not leave a whole version incomplete. The other downloads go on meanwhile.
+/// bundle does not leave a whole version incomplete. The other downloads go on in the remaining
+/// slots of the fetch meanwhile.
 pub(super) const LATER: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(120)];
+
+/// How many bundles of a run are downloaded again after the pauses of [`LATER`]. One stalled
+/// connection costs a bundle or a few; when the source fails for every bundle, as when a proxy is
+/// gone or the host answers 5xx to everything, the rest fail at once rather than each waiting
+/// and asking the source again.
+pub(super) const LATER_BUNDLES: usize = 16;
+
+/// The pauses before a bundle whose download failed is downloaded again, and how many more
+/// bundles of the run may be.
+pub(super) struct Later<'p> {
+    pauses: &'p [Duration],
+    /// How many more bundles may be downloaded again.
+    left: AtomicUsize,
+    /// Whether a bundle found none left.
+    spent: AtomicBool,
+}
+
+impl<'p> Later<'p> {
+    /// Downloads of up to `bundles` bundles again after each of `pauses`.
+    pub(super) fn new(pauses: &'p [Duration], bundles: usize) -> Self {
+        Self {
+            pauses,
+            left: AtomicUsize::new(bundles),
+            spent: AtomicBool::new(false),
+        }
+    }
+
+    /// No download again.
+    #[cfg(test)]
+    pub(super) fn never() -> Self {
+        Self::new(&[], 0)
+    }
+
+    /// The pauses before each further download of a bundle, when the run may download one more
+    /// bundle again, which it then counts. Says so once when it may not.
+    fn take(&self) -> Option<&'p [Duration]> {
+        if self.pauses.is_empty() {
+            return None;
+        }
+        let taken = self
+            .left
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            });
+        if taken.is_ok() {
+            return Some(self.pauses);
+        }
+        if !self.spent.swap(true, Ordering::SeqCst) {
+            eprintln!(
+                "downloads failed again for {LATER_BUNDLES} bundles; the bundles that fail from now on fail at once"
+            );
+        }
+        None
+    }
+}
 
 /// The bytes of a bundle on their way into the input store.
 struct Incoming<'s>(ObjectWriter<'s>);
@@ -439,8 +496,9 @@ pub(super) struct Fetcher<'r> {
     pub(super) monitor: &'r Monitor,
     /// The key of each bundle this run has fetched, by name, so that none is fetched twice.
     pub(super) fetched: Mutex<HashMap<String, Key>>,
-    /// The pauses before a bundle whose download failed is downloaded again, [`LATER`].
-    pub(super) later: &'r [Duration],
+    /// The pauses before a bundle whose download failed is downloaded again, [`LATER`], for up
+    /// to [`LATER_BUNDLES`] bundles of the run.
+    pub(super) later: Later<'r>,
 }
 
 /// A bundle in the input store, and whether this run placed it there.
@@ -566,13 +624,16 @@ impl Fetcher<'_> {
     }
 
     /// Downloads `entry` into the input store, again after each pause of `later` while it fails
-    /// in a way that trying again can change.
+    /// in a way that trying again can change and the run may download it again.
     fn download(&self, entry: &BundleEntry) -> Result<Key, String> {
-        let mut later = self.later.iter();
+        let mut later: Option<std::slice::Iter<'_, Duration>> = None;
         loop {
             match self.download_once(entry) {
                 Err(Download::Source(error)) if transient(&error) => {
-                    let Some(pause) = later.next() else {
+                    if later.is_none() {
+                        later = Some(self.later.take().unwrap_or_default().iter());
+                    }
+                    let Some(pause) = later.as_mut().and_then(Iterator::next) else {
                         return Err(error.to_string());
                     };
                     let seconds = pause.as_secs_f64();
@@ -841,7 +902,7 @@ mod tests {
                 region: "r",
                 monitor,
                 fetched: Mutex::default(),
-                later: &[],
+                later: Later::never(),
             };
             identify(&fetcher, &all, &mut manifest, 2).unwrap();
             let key = Key::of(b"UnityFS\0plain", INPUT_EXTENSION);
@@ -904,7 +965,7 @@ mod tests {
                 region: "r",
                 monitor,
                 fetched: Mutex::default(),
-                later: &[],
+                later: Later::never(),
             };
             // A run fetches and reads the bundles it may fetch; a listed dependency stays once.
             let mut first = listed(&all);
@@ -1014,15 +1075,15 @@ mod tests {
 
         /// Runs `body` with a fetcher of `source` into the input store.
         fn with_fetcher(&self, source: &dyn Source, body: impl FnOnce(&Fetcher<'_>)) {
-            self.with_patient_fetcher(source, &[], body);
+            self.with_patient_fetcher(source, Later::never(), body);
         }
 
-        /// Runs `body` with a fetcher of `source` into the input store that downloads a bundle
-        /// again after each pause of `later`.
+        /// Runs `body` with a fetcher of `source` into the input store that downloads bundles
+        /// again as `later` allows.
         fn with_patient_fetcher(
             &self,
             source: &dyn Source,
-            later: &[Duration],
+            later: Later<'_>,
             body: impl FnOnce(&Fetcher<'_>),
         ) {
             let identity = identity();
@@ -1271,7 +1332,7 @@ mod tests {
         };
         let later = [Duration::from_millis(1); 2];
         let mut fetched = None;
-        work.with_patient_fetcher(&source, &later, |fetcher| {
+        work.with_patient_fetcher(&source, Later::new(&later, 1), |fetcher| {
             fetched = Some(fetcher.fetch(&entry).map(|(key, _)| key));
         });
         let fetched = fetched.unwrap();
@@ -1312,6 +1373,31 @@ mod tests {
         assert_eq!(fetched.unwrap_err(), "status: HTTP 404");
         assert_eq!(downloads, 1);
         assert_eq!(flaky(|| cdn::SourceError::new("decode", "bad"), 1).1, 1);
+    }
+
+    #[test]
+    fn a_run_downloads_again_only_so_many_bundles_when_the_source_fails_for_all() {
+        let work = Work::new("flaky-all");
+        let mut bundles = Bundles::default();
+        let entries: Vec<_> = (0..5).map(|n| sized(&format!("a/{n}"), 5)).collect();
+        for entry in &entries {
+            bundles.bytes.insert(entry.name.clone(), BYTES.to_vec());
+        }
+        let source = Flaky {
+            bundles: &bundles,
+            error: stalled,
+            failures: usize::MAX,
+            failed: AtomicUsize::new(0),
+        };
+        let later = [Duration::from_millis(1); 2];
+        work.with_patient_fetcher(&source, Later::new(&later, 2), |fetcher| {
+            for entry in &entries {
+                assert!(fetcher.fetch(entry).is_err());
+            }
+        });
+        // Each of the five once, and two of them twice more.
+        assert_eq!(source.failed.load(Ordering::SeqCst), 5 + 2 * 2);
+        work.remove();
     }
 
     /// A source of `bundles` that panics when it fetches `fatal`.

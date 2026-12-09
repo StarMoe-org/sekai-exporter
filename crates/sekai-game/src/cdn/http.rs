@@ -39,8 +39,8 @@ struct Crawl {
     /// most `tail`.
     bytes: u64,
     /// A download among more than `tail` crawls when it brings less than `bytes` in `window` and
-    /// less than its share, what all downloads brought in the window divided by how many are in
-    /// flight, divided by this.
+    /// less than its share, what all downloads brought in the window divided by the most of how
+    /// many were in flight as it started and how many are now, divided by this.
     share: u64,
 }
 
@@ -58,6 +58,10 @@ struct Window {
     brought: u64,
     /// What all downloads had brought when it started.
     all: u64,
+    /// How many downloads were in flight when it started. While a batch drains, what all of
+    /// them brought in the window came from more downloads than are left at its end, so the
+    /// share divides by this when it is more.
+    downloads: usize,
     /// Whether at most [`Crawl::tail`] downloads were in flight.
     tail: bool,
 }
@@ -285,6 +289,7 @@ impl Http {
                     start: Instant::now(),
                     brought: 0,
                     all,
+                    downloads,
                     tail,
                 }),
             };
@@ -293,7 +298,8 @@ impl Http {
             if elapsed < self.crawl.window {
                 continue;
             }
-            let share = (all + length - judged.all) / downloads.max(1) as u64;
+            let among = downloads.max(judged.downloads).max(1);
+            let share = (all + length - judged.all) / among as u64;
             let crawls = judged.brought < self.crawl.bytes
                 && (tail || judged.brought.saturating_mul(self.crawl.share) < share);
             if crawls {
@@ -301,7 +307,7 @@ impl Http {
                 let seconds = elapsed.as_secs_f64();
                 let mut message = format!("{url}: {} bytes in {seconds:.0} s", judged.brought);
                 if !tail {
-                    message.push_str(&format!(", {share} bytes a download of {downloads}"));
+                    message.push_str(&format!(", {share} bytes a download of {among}"));
                 }
                 return Err(Failure::Retry(SourceError::new("network", message)));
             }
@@ -491,9 +497,19 @@ mod tests {
         assert_eq!(connections.load(Ordering::SeqCst), 1);
     }
 
-    #[test]
-    fn a_crawling_download_among_many_that_bring_much_more_is_tried_again() {
-        let body: &'static [u8] = &[7; 200];
+    /// Others in flight beside a judged download: `before` of them at first, each bringing `each`
+    /// bytes every 10 ms, and `after` of them once the judged download has written `drop_at`
+    /// bytes.
+    struct Others {
+        before: usize,
+        after: usize,
+        each: u64,
+        drop_at: usize,
+    }
+
+    /// Downloads `body` from [`serve_crawling_once`] beside `others`, and returns how many
+    /// connections it took.
+    fn among(body: &'static [u8], others: &Others) -> usize {
         let (url, connections) = serve_crawling_once(body);
         let network = Network {
             back_off_ms: 1,
@@ -507,27 +523,97 @@ mod tests {
             share: 8,
         };
         let http = http;
-        let _others: Vec<_> = (0..9).map(|_| InFlight::count(&http.downloads)).collect();
         let done = std::sync::atomic::AtomicBool::new(false);
+        let written = AtomicUsize::new(0);
         let mut sink = Buffer::default();
         std::thread::scope(|scope| {
-            // The nine others bring a kilobyte each every 10 ms, far more than the one that
-            // crawls.
-            scope.spawn(|| {
+            let mut flying: Vec<_> = (0..others.before)
+                .map(|_| InFlight::count(&http.downloads))
+                .collect();
+            let (http, done, written) = (&http, &done, &written);
+            scope.spawn(move || {
                 while !done.load(Ordering::SeqCst) {
-                    http.brought.fetch_add(9 * 1024, Ordering::Relaxed);
+                    if written.load(Ordering::SeqCst) >= others.drop_at {
+                        flying.truncate(others.after);
+                    }
+                    let brought = others.each * flying.len() as u64;
+                    http.brought.fetch_add(brought, Ordering::Relaxed);
                     std::thread::sleep(Duration::from_millis(10));
                 }
             });
             let copied = http.attempts(|_| {
                 restart(&mut sink)?;
                 let response = http.get(&url, &Headers::new())?;
-                http.copy(&url, response, &mut sink, Some(body.len() as u64))
+                let mut counted = Counted {
+                    sink: &mut sink,
+                    written,
+                };
+                http.copy(&url, response, &mut counted, Some(body.len() as u64))
             });
             done.store(true, Ordering::SeqCst);
             assert_eq!(copied.unwrap(), body.len() as u64);
         });
         assert_eq!(sink.bytes, body);
-        assert_eq!(connections.load(Ordering::SeqCst), 2);
+        connections.load(Ordering::SeqCst)
+    }
+
+    /// A sink that counts what was written to it, across restarts.
+    struct Counted<'a> {
+        sink: &'a mut Buffer,
+        written: &'a AtomicUsize,
+    }
+
+    impl Write for Counted<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.written.fetch_add(bytes.len(), Ordering::SeqCst);
+            self.sink.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Sink for Counted<'_> {
+        fn reset(&mut self) -> io::Result<()> {
+            self.sink.reset()
+        }
+    }
+
+    #[test]
+    fn a_crawling_download_among_many_that_bring_much_more_is_tried_again() {
+        // Nine others that bring a kilobyte each every 10 ms, far more than the one that crawls.
+        let others = Others {
+            before: 9,
+            after: 9,
+            each: 1024,
+            drop_at: usize::MAX,
+        };
+        assert_eq!(among(&[7; 200], &others), 2);
+    }
+
+    #[test]
+    fn a_download_among_many_that_bring_as_much_is_left_alone() {
+        // Nine others that each bring about twice what the judged download does.
+        let others = Others {
+            before: 9,
+            after: 9,
+            each: 1,
+            drop_at: usize::MAX,
+        };
+        assert_eq!(among(&[7; 40], &others), 1);
+    }
+
+    #[test]
+    fn a_download_is_judged_against_the_downloads_its_window_started_among() {
+        // Sixty others that each bring four times the judged download's bytes, of which all but
+        // nine finish late in its first window: what the window brought came from sixty, not ten.
+        let others = Others {
+            before: 60,
+            after: 9,
+            each: 2,
+            drop_at: 7,
+        };
+        assert_eq!(among(&[7; 40], &others), 1);
     }
 }

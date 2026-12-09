@@ -112,8 +112,8 @@ fn decompressed_size(shader: &Value) -> Option<u64> {
         .try_fold(0u64, |sum, size| sum.checked_add(size.as_u64()?))
 }
 
-/// The document of the shader whose fields are `shader`.
-fn document(shader: &Value) -> Result<Vec<u8>, ConvertError> {
+/// The document of the shader whose fields are `shader`, the one member of its asset.
+pub fn document(shader: &Value) -> Result<Vec<u8>, ConvertError> {
     let form = field(shader, "m_ParsedForm")?;
     let name = text(form, "m_Name")?;
     let mut writer = Writer {

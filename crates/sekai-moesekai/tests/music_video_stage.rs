@@ -566,11 +566,60 @@ fn a_node_with_an_animator_says_so() {
     assert_eq!(node(&model, "floor").get("extras"), None);
 }
 
+/// An animator controller, as object 62, that holds the clips `clips` and the state machine
+/// behaviours `behaviours`.
+fn controller(clips: Vec<Value>, behaviours: Vec<Value>) -> Object {
+    object(
+        62,
+        91,
+        "AnimatorController",
+        None,
+        s(vec![
+            ("m_Name", text("C")),
+            ("m_AnimationClips", list(clips)),
+            ("m_StateMachineBehaviours", list(behaviours)),
+        ]),
+    )
+}
+
 #[test]
-fn an_animator_with_a_controller_is_unsupported() {
+fn an_animator_with_a_controller_that_animates_is_unsupported() {
+    // A controller that is not an `AnimatorController`.
     let mut bundle = stage();
     bundle.set(40, "m_Controller", r(60));
     assert_eq!(convert(&bundle).expect_err("an error").code, "unsupported");
+    // A controller with a clip, and one with a state machine behaviour.
+    for animating in [
+        controller(vec![r(60)], vec![]),
+        controller(vec![], vec![r(61)]),
+    ] {
+        let mut bundle = stage();
+        bundle.0.push(animating);
+        bundle.set(40, "m_Controller", r(62));
+        assert_eq!(convert(&bundle).expect_err("an error").code, "unsupported");
+    }
+}
+
+#[test]
+fn an_animator_with_a_controller_that_animates_nothing_is_one_without() {
+    let mut bundle = stage();
+    bundle.0.push(controller(vec![], vec![]));
+    bundle.set(40, "m_Controller", r(62));
+    let asset = convert(&bundle).unwrap();
+    assert_eq!(
+        node(&model(&asset), "stage")["extras"],
+        json!({ "animator": true })
+    );
+    let without = convert(&stage()).unwrap();
+    assert_eq!(file(&asset, "model"), file(&without, "model"));
+    assert_eq!(file(&asset, "components"), file(&without, "components"));
+    // A controller that does not store its lists is malformed.
+    let mut bundle = stage();
+    bundle
+        .0
+        .push(object(62, 91, "AnimatorController", None, s(vec![])));
+    bundle.set(40, "m_Controller", r(62));
+    assert_eq!(convert(&bundle).expect_err("an error").code, "malformed");
 }
 
 #[test]
@@ -988,7 +1037,7 @@ fn an_animator_with_a_controller_is_recorded_by_a_camera_decoration_and_by_penli
         json!({ "animator": true, "animatorController": true })
     );
     assert_eq!(node(&lit, "Anim_00")["extras"], json!({ "animator": true }));
-    // A stage still fails.
+    // A stage still fails, the controller being no `AnimatorController`.
     assert_eq!(
         convert(&decoration).expect_err("an error").code,
         "unsupported"

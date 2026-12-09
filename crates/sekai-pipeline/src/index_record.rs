@@ -1,8 +1,12 @@
 //! The stored form of what indexing a bundle produced.
 //!
-//! A record depends only on the bytes of the bundle, so it is kept by their SHA-256. [`FORMAT`]
-//! changes whenever the meaning or the layout of a record changes; a record of another format, or
-//! one that cannot be read, is ignored and the bundle is indexed again.
+//! Without class layouts, as in an update of assets, a record depends only on the bytes of the
+//! bundle, so it is kept by their SHA-256; with them, as in an update of a client package, it
+//! depends on the layouts too, and the cache lives no longer than they do. [`FORMAT`] changes
+//! whenever the meaning or the layout of a record changes; a record of another format, or one that
+//! cannot be read, is ignored and the bundle is indexed again. `update --watch` keeps the records
+//! across images, so a change of what a record holds that does not change [`FORMAT`] needs a new
+//! layout of the kept files (`LAYOUT` in the watch of the exporter).
 
 use sekai_unity::index::{FileIndex, ObjectIndex, PPtr, ResourceFile};
 use sekai_unity::serialized::External;

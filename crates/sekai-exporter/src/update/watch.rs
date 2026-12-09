@@ -35,7 +35,7 @@ pub(super) fn watch(options: &Options, interval: Duration) -> Result<bool, lexop
     if bucket.is_some() {
         for region in &options.regions {
             let work = options.output.join(region);
-            empty(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+            empty(&work, options.client).map_err(|e| format!("{}: {e}", work.display()))?;
         }
     }
     let every = interval.as_secs();
@@ -77,7 +77,7 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
     println!("{} {} {change}", run.state_key(), looked.version);
     let emptied = |e: io::Error| format!("{}: {e}", work.display());
     if scratch {
-        empty(&work).map_err(emptied)?;
+        empty(&work, options.client).map_err(emptied)?;
     } else {
         fs::create_dir_all(&work).map_err(emptied)?;
     }
@@ -93,7 +93,7 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
         })
     });
     if scratch {
-        empty(&work).map_err(emptied)?;
+        empty(&work, options.client).map_err(emptied)?;
     }
     let updated = updated?.map_err(|e| format!("{}: {e}", metrics.display()))?;
     updated.map_err(|e| e.to_string())
@@ -104,28 +104,50 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
 /// hash, and the indexes of those bundles, by that SHA-256. With both, a new form evaluates again
 /// only the units that have its roots, instead of every unit. Each is a cache that the update
 /// checks as it opens it, and removing them costs only one update that evaluates every unit.
+///
+/// An index depends only on the bytes of its bundle when the run has no class layouts, as an
+/// update of assets has none. An update of a client package reads its bundles with the layouts
+/// of the app, which can change while the bundles do not, so it keeps only the catalog
+/// ([`CLIENT_KEPT`]).
 const KEPT: [&str; 2] = ["catalog.redb", "indexes.redb"];
+
+/// What the work directory of a watching update of a client package keeps.
+const CLIENT_KEPT: [&str; 1] = ["catalog.redb"];
 
 /// The file of the work directory that names the layout of what it keeps, [`LAYOUT`].
 const LAYOUT_FILE: &str = "kept";
 
-/// The layout of what the work directory keeps. A work directory that names another one, or none,
-/// keeps nothing, so that a new layout never takes what an earlier one left for its own.
+/// The layout of what the work directory of an update of assets keeps. A work directory that
+/// names another one, or none, keeps nothing, so that a new layout never takes what an earlier
+/// one left for its own.
+///
+/// Raise it, and [`CLIENT_LAYOUT`] with it, whenever what a kept file means changes even where
+/// its tables do not: what the catalog records for a bundle (its SHA-256 after deobfuscation, or
+/// the files it holds) or what an index holds without a new `index_record::FORMAT`.
 const LAYOUT: &str = "1";
 
-/// Empties the work directory `work` of a watching update, which it creates when there is none,
-/// but for the files that [`KEPT`] names, while it names the current [`LAYOUT`]. Afterwards it
-/// names that layout.
-fn empty(work: &Path) -> io::Result<()> {
+/// The layout of what the work directory of an update of a client package keeps. It differs
+/// from [`LAYOUT`], so that neither kind of update takes what the other left.
+const CLIENT_LAYOUT: &str = "1 client";
+
+/// Empties the work directory `work` of a watching update, of a client package when `client`,
+/// which it creates when there is none, but for the files that [`KEPT`] or [`CLIENT_KEPT`] names,
+/// while it names the current [`LAYOUT`] or [`CLIENT_LAYOUT`]. Afterwards it names that layout.
+fn empty(work: &Path, client: bool) -> io::Result<()> {
+    let (layout, kept): (&str, &[&str]) = if client {
+        (CLIENT_LAYOUT, &CLIENT_KEPT)
+    } else {
+        (LAYOUT, &KEPT)
+    };
     fs::create_dir_all(work)?;
-    let layout = work.join(LAYOUT_FILE);
-    let current = fs::read(&layout).is_ok_and(|named| named == LAYOUT.as_bytes());
+    let named = work.join(LAYOUT_FILE);
+    let current = fs::read(&named).is_ok_and(|named| named == layout.as_bytes());
     for entry in fs::read_dir(work)? {
         let entry = entry?;
         let name = entry.file_name();
         let file = entry.file_type()?.is_file();
-        let kept = current && file && (name == LAYOUT_FILE || KEPT.iter().any(|k| name == *k));
-        if kept {
+        let keeps = current && file && (name == LAYOUT_FILE || kept.iter().any(|k| name == *k));
+        if keeps {
             continue;
         }
         if entry.file_type()?.is_dir() {
@@ -135,7 +157,7 @@ fn empty(work: &Path) -> io::Result<()> {
         }
     }
     if !current {
-        fs::write(&layout, LAYOUT)?;
+        fs::write(&named, layout)?;
     }
     Ok(())
 }
@@ -218,26 +240,56 @@ mod tests {
     fn a_work_directory_keeps_only_the_catalog_and_the_indexes_of_its_layout() {
         let work = worked("watch-empty");
         // A directory that names no layout, as an earlier exporter left it, keeps nothing.
-        empty(&work).unwrap();
+        empty(&work, false).unwrap();
         assert_eq!(names(&work), [LAYOUT_FILE]);
 
         let work = worked("watch-empty");
         fs::write(work.join(LAYOUT_FILE), LAYOUT).unwrap();
-        empty(&work).unwrap();
+        empty(&work, false).unwrap();
         assert_eq!(names(&work), ["catalog.redb", "indexes.redb", LAYOUT_FILE]);
-        empty(&work).unwrap();
+        empty(&work, false).unwrap();
         assert_eq!(names(&work), ["catalog.redb", "indexes.redb", LAYOUT_FILE]);
 
         // Another layout keeps nothing either.
         fs::write(work.join(LAYOUT_FILE), "0").unwrap();
-        empty(&work).unwrap();
+        empty(&work, false).unwrap();
         assert_eq!(names(&work), [LAYOUT_FILE]);
         assert_eq!(fs::read(work.join(LAYOUT_FILE)).unwrap(), LAYOUT.as_bytes());
         fs::remove_dir_all(&work).unwrap();
 
         // A directory that is not there is made.
-        empty(&work).unwrap();
+        empty(&work, false).unwrap();
         assert_eq!(names(&work), [LAYOUT_FILE]);
+        fs::remove_dir_all(&work).unwrap();
+    }
+
+    #[test]
+    fn a_work_directory_of_a_client_package_keeps_no_indexes() {
+        let work = worked("watch-empty-client");
+        fs::write(work.join(LAYOUT_FILE), CLIENT_LAYOUT).unwrap();
+        // The indexes of a client package depend on the class layouts of the app, which can
+        // change while its bundles do not.
+        empty(&work, true).unwrap();
+        assert_eq!(names(&work), ["catalog.redb", LAYOUT_FILE]);
+        fs::write(work.join("indexes.redb"), b"bytes").unwrap();
+        empty(&work, true).unwrap();
+        assert_eq!(names(&work), ["catalog.redb", LAYOUT_FILE]);
+
+        // An update of assets does not take what an update of a client package left, nor the
+        // other way round.
+        fs::write(work.join("indexes.redb"), b"bytes").unwrap();
+        empty(&work, false).unwrap();
+        assert_eq!(names(&work), [LAYOUT_FILE]);
+        assert_eq!(fs::read(work.join(LAYOUT_FILE)).unwrap(), LAYOUT.as_bytes());
+        for file in KEPT {
+            fs::write(work.join(file), b"bytes").unwrap();
+        }
+        empty(&work, true).unwrap();
+        assert_eq!(names(&work), [LAYOUT_FILE]);
+        assert_eq!(
+            fs::read(work.join(LAYOUT_FILE)).unwrap(),
+            CLIENT_LAYOUT.as_bytes()
+        );
         fs::remove_dir_all(&work).unwrap();
     }
 
@@ -247,7 +299,7 @@ mod tests {
         fs::write(work.join(LAYOUT_FILE), LAYOUT).unwrap();
         fs::remove_file(work.join("indexes.redb")).unwrap();
         fs::create_dir(work.join("indexes.redb")).unwrap();
-        empty(&work).unwrap();
+        empty(&work, false).unwrap();
         assert_eq!(names(&work), ["catalog.redb", LAYOUT_FILE]);
         fs::remove_dir_all(&work).unwrap();
     }

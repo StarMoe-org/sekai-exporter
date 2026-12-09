@@ -670,7 +670,9 @@ impl Fetcher<'_> {
     }
 
     /// Adds the row of a bundle this run placed to `rows`, and records them once there are
-    /// [`RECORD_BATCH`] of them.
+    /// [`RECORD_BATCH`] of them. The row maps the declared hash to the SHA-256 of what
+    /// [`Deobfuscating`] wrote, which a watch keeps across images; a change of those bytes needs
+    /// a new layout of the kept files (`watch::LAYOUT`).
     fn place(
         &self,
         rows: &Mutex<Vec<(String, BundleRow)>>,

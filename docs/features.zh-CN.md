@@ -41,7 +41,7 @@
 | `episode` | 剧情的一话：一条数据表记录，以及其所引用的全部已解析资产 |
 | `virtual-live` | 虚拟演唱会的[剧本](spec/virtual-live-script.zh-CN.md)与[时间轴](spec/virtual-live-timeline.zh-CN.md) |
 | `costume` | 供 3D 浏览的服装部件、动作与组合，见[服装形式](spec/costume.zh-CN.md) |
-| `music-video` | 3D 音乐视频的数据、时间轴（其中的动画 clip 为 [Clip 二进制](spec/clip-binaries.zh-CN.md)）、舞台与舞台布景、镜头装饰、荧光棒以及特效，见[音乐视频形式](spec/music-video.zh-CN.md)、[音乐视频舞台形式](spec/music-video-stage.zh-CN.md)、[镜头装饰形式](spec/music-video-camera-decoration.zh-CN.md)、[荧光棒形式](spec/music-video-penlight.zh-CN.md)与[特效形式](spec/music-video-effect.zh-CN.md) |
+| `music-video` | 3D 音乐视频的数据、时间轴（其中的动画 clip 为 [Clip 二进制](spec/clip-binaries.zh-CN.md)）、舞台与舞台布景、镜头装饰、荧光棒、表演者的乐器与道具以及特效，见[音乐视频形式](spec/music-video.zh-CN.md)、[音乐视频舞台形式](spec/music-video-stage.zh-CN.md)、[镜头装饰形式](spec/music-video-camera-decoration.zh-CN.md)、[荧光棒形式](spec/music-video-penlight.zh-CN.md)、[道具形式](spec/music-video-item.zh-CN.md)与[特效形式](spec/music-video-effect.zh-CN.md) |
 
 `costume` 产出 `costume-model` 与 `costume-motion` 两种形式，并由游戏数据表产出 `costume-role` 形式（每个角色在每个单元一份，含其可穿戴的全部部件）和 `costume` 形式（每套服装的各个造型）。
 

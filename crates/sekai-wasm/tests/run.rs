@@ -199,6 +199,7 @@ fn converters_cover_every_form() {
             "music-video-stage",
             "music-video-camera-decoration",
             "music-video-penlight",
+            "music-video-item",
             "music-video-effect",
         ]
     );

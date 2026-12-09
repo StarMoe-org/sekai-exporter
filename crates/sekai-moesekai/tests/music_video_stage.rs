@@ -1,5 +1,5 @@
-//! The `music-video-stage`, `music-video-camera-decoration` and `music-video-penlight` forms on
-//! objects built in memory.
+//! The `music-video-stage`, `music-video-camera-decoration`, `music-video-penlight` and
+//! `music-video-item` forms on objects built in memory.
 
 #![cfg(feature = "music-video")]
 
@@ -8,7 +8,7 @@ use sekai_convert::{
     ObjectIndex, PPtr, Value,
 };
 use sekai_moesekai::music_video_stage::{
-    MusicVideoCameraDecoration, MusicVideoPenlight, MusicVideoStage,
+    MusicVideoCameraDecoration, MusicVideoItem, MusicVideoPenlight, MusicVideoStage,
 };
 use sekai_moesekai::roots;
 use serde_json::{Value as Json, json};
@@ -1115,4 +1115,203 @@ fn roots_are_the_prefabs_the_game_loads_of_a_camera_decoration_and_of_penlights(
     ));
     // Neither is a root of the stage form.
     assert!(!roots::music_video_stage(&index(1), None, &[prefab]));
+}
+
+const KEYBOARD_ADJUSTER: &str = "Assembly-CSharp/Sekai.Core.KeyboardAdjuster";
+
+/// A music item as the game stores a keyboard: `item` › (`Item`, `Position` › (`OffsetValue`,
+/// `PositionOffset` › `Root` › `bottom_bar`)). The root has an animator, `Item` draws the item
+/// through a skinned renderer, with the character toon shader, and `bottom_bar` is a part of the
+/// keyboard with the adjuster the game moves by the heel offset.
+fn music_item() -> Bundle {
+    Bundle(vec![
+        game_object(1, "item", &[2, 40]),
+        transform(2, 1, [0.0; 3], &[4, 6]),
+        game_object(3, "Item", &[4, 12]),
+        transform(4, 3, [0.0; 3], &[]),
+        game_object(5, "Position", &[6]),
+        transform(6, 5, [0.0; 3], &[8, 14]),
+        game_object(7, "OffsetValue", &[8]),
+        transform(8, 7, [0.0, 0.05, 0.0], &[]),
+        game_object(13, "PositionOffset", &[14]),
+        transform(14, 13, [0.0; 3], &[16]),
+        game_object(15, "Root", &[16]),
+        transform(16, 15, [0.0; 3], &[18]),
+        game_object(17, "bottom_bar", &[18, 41]),
+        transform(18, 17, [0.1, 0.0, 0.0], &[]),
+        skinned_renderer(12, 3, 30, &[31]),
+        mesh(30, "mdl_itm_04", 3),
+        material(31, "mtl_itm_00", 33),
+        object(
+            32,
+            48,
+            "Shader",
+            None,
+            s(vec![(
+                "m_ParsedForm",
+                s(vec![("m_Name", text("Sekai/Live/Character/Toon"))]),
+            )]),
+        ),
+        texture(33, "tex_itm_04_C"),
+        animator(40, 1),
+        behaviour(41, 17, KEYBOARD_ADJUSTER, vec![]),
+    ])
+}
+
+#[test]
+fn a_music_item_keeps_its_hierarchy_and_its_material() {
+    let asset = convert_with(&MusicVideoItem, &music_item()).unwrap();
+    assert_eq!(roles(&asset), ["model", "components", "texture/0"]);
+    let model = model(&asset);
+    let names: Vec<&str> = model["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| node["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "item",
+            "Item",
+            "Position",
+            "OffsetValue",
+            "PositionOffset",
+            "Root",
+            "bottom_bar"
+        ]
+    );
+    assert_eq!(node(&model, "item")["extras"], json!({ "animator": true }));
+    assert_eq!(
+        node(&model, "Item")["extras"],
+        json!({ "bounds": { "center": [-1.0, 2.0, 3.0], "extent": [4.0, 5.0, 6.0] } })
+    );
+    assert_eq!(
+        node(&model, "OffsetValue")["translation"],
+        json!([0.0, 0.05, 0.0])
+    );
+    let material = &model["materials"][0];
+    assert_eq!(material["name"], "mtl_itm_00");
+    assert_eq!(
+        material["extras"]["unity"]["shader"],
+        "Sekai/Live/Character/Toon"
+    );
+    assert_eq!(model["images"][0]["name"], "tex_itm_04_C");
+}
+
+#[test]
+fn a_music_item_lists_its_keyboard_adjusters_alone() {
+    let mut bundle = music_item();
+    // A script the form does not list, on the root.
+    bundle.set(
+        1,
+        "m_Component",
+        list([2, 40, 42].map(|c| s(vec![("component", r(c))])).into()),
+    );
+    bundle
+        .0
+        .push(behaviour(42, 1, SHADER_PROPERTY_GROUP, vec![]));
+    let asset = convert_with(&MusicVideoItem, &bundle).unwrap();
+    assert_eq!(
+        components(&asset),
+        json!({
+            "format": "components",
+            "version": 1,
+            "components": [{
+                "class": "MonoBehaviour",
+                "script": KEYBOARD_ADJUSTER,
+                "node": "Position/PositionOffset/Root/bottom_bar",
+                "enabled": true,
+                "fields": {}
+            }]
+        })
+    );
+    // Neither the stage nor the penlights list it.
+    let stage = convert_with(&MusicVideoStage, &music_item()).unwrap();
+    assert_eq!(roles(&stage), ["model", "texture/0"]);
+}
+
+#[test]
+fn a_music_item_without_adjusters_has_no_component_document() {
+    let mut bundle = music_item();
+    bundle.set(17, "m_Component", list(vec![s(vec![("component", r(18))])]));
+    bundle.0.retain(|o| o.id.path_id != 41);
+    let asset = convert_with(&MusicVideoItem, &bundle).unwrap();
+    assert_eq!(roles(&asset), ["model", "texture/0"]);
+}
+
+#[test]
+fn a_music_item_records_an_animator_controller_and_writes_its_normals_apart() {
+    let mut bundle = music_item();
+    bundle
+        .0
+        .push(object(60, 91, "AnimatorController", None, s(vec![])));
+    bundle.set(40, "m_Controller", r(60));
+    bundle.0.retain(|o| o.id.path_id != 30);
+    bundle.0.push(with_normals(mesh(30, "mdl_itm_04", 3), 0.1));
+    let model = model(&convert_with(&MusicVideoItem, &bundle).unwrap());
+    assert_eq!(
+        node(&model, "item")["extras"],
+        json!({ "animator": true, "animatorController": true })
+    );
+    assert_eq!(
+        attributes(&model),
+        ["POSITION", "TANGENT", "TEXCOORD_0", "_NORMAL"]
+    );
+}
+
+#[test]
+fn the_same_music_item_gives_the_same_bytes() {
+    let first = convert_with(&MusicVideoItem, &music_item()).unwrap();
+    let second = convert_with(&MusicVideoItem, &music_item()).unwrap();
+    assert_eq!(file(&first, "model"), file(&second, "model"));
+    assert_eq!(file(&first, "components"), file(&second, "components"));
+}
+
+#[test]
+fn roots_are_the_prefabs_the_game_loads_of_the_music_items() {
+    let base = "assets/sekai/assetbundle/resources/ondemand/live_pv/model/music_item";
+    let item = |path: &str| roots::music_video_item(&index(1), None, &[path.to_owned()]);
+    assert!(item(&format!("{base}/0002/item.prefab")));
+    assert!(item(&format!("{base}/0055/Item.prefab")));
+    // The other prefabs of the same bundles, the imported model files and their materials, and a
+    // prefab of the same name in a subdirectory.
+    for other in [
+        "0025/item_trial.prefab",
+        "0025/item_objectadjust.prefab",
+        "0025/item_objectadjust_trial.prefab",
+        "0025/fbx/mdl_itm_25.fbx",
+        "0025/fbx/materials/mtl_itm_00.mat",
+        "0025/sourceimages/tex_itm_04_c.png",
+        "0025/fbx/item.prefab",
+    ] {
+        assert!(!item(&format!("{base}/{other}")), "{other}");
+    }
+    // The items of the streaming lives, which the music videos do not load.
+    assert!(!item(
+        "assets/sekai/assetbundle/resources/ondemand/streaming_live/model/music_item/9001/item.prefab"
+    ));
+    // Only game objects.
+    let prefab = format!("{base}/0002/item.prefab");
+    assert!(!roots::music_video_item(
+        &index(4),
+        None,
+        std::slice::from_ref(&prefab)
+    ));
+    // It is a root of no other model form.
+    assert!(!roots::music_video_stage(
+        &index(1),
+        None,
+        std::slice::from_ref(&prefab)
+    ));
+    assert!(!roots::music_video_penlight(
+        &index(1),
+        None,
+        std::slice::from_ref(&prefab)
+    ));
+    assert!(!roots::music_video_camera_decoration(
+        &index(1),
+        None,
+        &[prefab]
+    ));
 }

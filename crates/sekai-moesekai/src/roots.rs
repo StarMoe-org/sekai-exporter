@@ -138,6 +138,9 @@ const CAMERA_DECORATION_PREFABS: &[(&str, &str)] =
 /// The prefab the game loads from each bundle of the penlights of the music videos, as in
 /// [`STAGE_PREFABS`].
 const PENLIGHT_PREFABS: &[(&str, &str)] = &[("/live_pv/model/penlight/", "penlight.prefab")];
+/// The prefab the game loads from each bundle of a music item of the music videos, an instrument
+/// or a prop a performer holds, as in [`STAGE_PREFABS`].
+const MUSIC_ITEM_PREFABS: &[(&str, &str)] = &[("/live_pv/model/music_item/", "item.prefab")];
 
 /// The roots of the `music-video-stage` form: the prefabs of the stages and the stage decorations of
 /// the music videos.
@@ -158,6 +161,11 @@ pub fn music_video_camera_decoration(
 /// The roots of the `music-video-penlight` form: the prefabs of the penlights of the music videos.
 pub fn music_video_penlight(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
     is_bundle_prefab(object, paths, PENLIGHT_PREFABS)
+}
+
+/// The roots of the `music-video-item` form: the prefabs of the music items of the music videos.
+pub fn music_video_item(object: &ObjectIndex, _script: Option<&str>, paths: &[String]) -> bool {
+    is_bundle_prefab(object, paths, MUSIC_ITEM_PREFABS)
 }
 
 /// Whether `object` is a game object whose container path is `…/<directory><bundle>/<file>`, without

@@ -191,7 +191,7 @@ sekai-exporter serve <output> --routes <file> [--listen <address>] [--threads <n
 
 服务每以 `500` 回答一个请求，就向标准错误流写一行，给出指针或对象及其问题所在。标准错误流无法写入时，例如读取端已经离开的管道，这些行被丢弃，请求照常得到应答。
 
-仓库根目录的 `Dockerfile` 构建一个镜像，其中的命令只带 `serve` feature 构建。`main` 上的每个提交都发布为 `ghcr.io/starmoe-org/sekai-exporter`，支持 `linux/amd64` 与 `linux/arm64`，标签为 `main` 以及提交哈希的前 12 个字符。每个发布版本 `v<版本>` 另带标签 `<版本>`，非预发布版本还带其次版本号标签，例如 `0.1`。镜像以无特权用户运行，只需读取输出目录。`Dockerfile` 的 `full` 目标包含带全部 feature 构建的命令和 `ffmpeg`，发布为同一镜像，标签是在上述标签前加 `full-`（`main` 对应 `full`），例如 `full-0.1`；它也能运行 `update` 和 `gc`。手动运行 `image` 工作流并把 `ref` 设为分支、标签或提交时，它构建该提交的两个镜像，只以提交哈希作标签，即 `<sha12>` 与 `full-<sha12>`，不移动其他任何标签：`gh workflow run image.yml -f ref=<分支>`。手动运行并把 `tag` 设为发布标签时，它像推送该标签一样构建该版本：
+仓库根目录的 `Dockerfile` 构建一个镜像，其中的命令只带 `serve` feature 构建。`main` 上的每个提交都发布为 `ghcr.io/starmoe-org/sekai-exporter`，支持 `linux/amd64` 与 `linux/arm64`，标签为 `main` 以及提交哈希的前 12 个字符。每个发布版本 `v<版本>` 另带标签 `<版本>`，非预发布版本还带其次版本号标签，例如 `0.1`。镜像以无特权用户运行，只需读取输出目录。`Dockerfile` 的 `full` 目标包含带全部 feature 构建的命令和 `ffmpeg`，发布为同一镜像，标签是在上述标签前加 `full-`（`main` 对应 `full`），例如 `full-0.1`；它也能运行 `update` 和 `gc`。手动运行 `image` 工作流并把 `ref` 设为分支、标签或提交时，它构建该提交的两个镜像，只以提交哈希作标签，即 `<sha12>` 与 `full-<sha12>`，不移动其他任何标签：`gh workflow run image.yml -f ref=<分支>`。在带 `ref` 输入的工作流合入默认分支之前，还需用 `--ref` 指定一个含有它的分支作为要运行的工作流文件：`gh workflow run image.yml --ref <分支> -f ref=<分支>`；`gh run watch` 可跟踪该次运行。手动运行并把 `tag` 设为发布标签时，它像推送该标签一样构建该版本：
 
 ```bash
 docker run -p 8080:8080 -v /path/to/output:/data:ro -v /path/to/routes.json:/routes.json:ro \

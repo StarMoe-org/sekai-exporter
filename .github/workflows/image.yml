@@ -12,10 +12,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build the images of, such as v0.1.0"
+        description: "Release tag to build the images of, such as v0.1.0 (give this or ref, not both)"
         required: false
       ref:
-        description: "Branch, tag or commit to build test images of, tagged only <sha12> and full-<sha12>"
+        description: "Branch, tag or commit to build test images of, tagged only <sha12> and full-<sha12> (give this or tag, not both)"
         required: false
 
 permissions:

@@ -134,6 +134,8 @@
 
 **根对象：**容器列出的每个 `Shader`（类 48）。本形式不读游戏数据表。
 
+容器没有列出的着色器（例如音乐视频特效的资源包自己携带的着色器）不是根对象。当 [`music-video-effect`](music-video-effect.zh-CN.md#模型文件) 形式的模型文件中有材质使用这样的着色器时，该形式把它的文档写成自己资产的成员 `shader/<n>`，字节与本形式相同，并由材质指明这个成员；本形式的版本也涵盖这些文档。
+
 **读取的字段。** 取自 `m_ParsedForm`：`m_Name`、`m_FallbackName`、`m_PropInfo` 的属性、`m_KeywordNames`、`m_KeywordFlags` 与 `m_SubShaders`。取自每个通道：`m_Type`、`m_UseName`、`m_TextureName`、`m_Name`、`m_Tags`、状态 `m_State` 与程序 `progVertex.m_PlayerSubPrograms`。取自着色器：`platforms`、`offsets`、`compressedLengths`、`decompressedLengths` 与 `compressedBlob`，它们保存程序文本。
 
 带程序的通道，其名称与标签是其状态的名称与标签；复制屏幕的通道，其标签在通道上；代表另一通道的通道二者皆无。

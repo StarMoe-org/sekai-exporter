@@ -134,6 +134,8 @@ Each text of `sources` is a complete GLSL ES shader of one stage, with its lines
 
 **Root objects:** every `Shader` (class 48) that a container lists. The form does not read game data tables.
 
+A shader that no container lists, such as one that a bundle of the effects of the music videos carries itself, is not a root. The [`music-video-effect`](music-video-effect.md#the-model-file) form writes the document of such a shader, when a material of its model file uses it, as a member `shader/<n>` of its asset, with the same bytes as this form, and the material names that member; this form's version covers those documents too.
+
 **Fields read.** From `m_ParsedForm`: `m_Name`, `m_FallbackName`, the properties of `m_PropInfo`, `m_KeywordNames`, `m_KeywordFlags` and `m_SubShaders`. From each pass: `m_Type`, `m_UseName`, `m_TextureName`, `m_Name`, `m_Tags`, the state `m_State` and the programs `progVertex.m_PlayerSubPrograms`. From the shader: `platforms`, `offsets`, `compressedLengths`, `decompressedLengths` and `compressedBlob`, which hold the program texts.
 
 The name and the tags of a pass with programs are those of its state; a pass that copies the screen has its tags on the pass, and a pass that stands for another has neither.

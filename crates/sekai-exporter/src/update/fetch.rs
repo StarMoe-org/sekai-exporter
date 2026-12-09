@@ -4,12 +4,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use sekai_catalog::db::{BundleRow, Catalog};
 use sekai_catalog::store::{ObjectWriter, parse_hex};
 use sekai_catalog::{Key, LocalStore};
 use sekai_format::identity::VersionIdentity;
-use sekai_game::cdn::{BundleEntry, Source};
+use sekai_game::cdn::{BundleEntry, Source, SourceError};
 use sekai_game::obfuscation::Deobfuscating;
 use sekai_game::sink::Sink;
 use sekai_pipeline::metrics::Recorder;
@@ -24,6 +25,12 @@ use crate::monitor::Monitor;
 pub(super) const INPUT_EXTENSION: &str = "bundle";
 /// How many fetched bundles are recorded together.
 const RECORD_BATCH: usize = 1024;
+
+/// How long a bundle whose download failed in a way that trying again can change waits before
+/// each further download, once the retries of its source are spent. A source retries within
+/// seconds; these pauses outlast a connection or a host that stalls for minutes, so that one
+/// bundle does not leave a whole version incomplete. The other downloads go on meanwhile.
+pub(super) const LATER: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(120)];
 
 /// The bytes of a bundle on their way into the input store.
 struct Incoming<'s>(ObjectWriter<'s>);
@@ -432,6 +439,8 @@ pub(super) struct Fetcher<'r> {
     pub(super) monitor: &'r Monitor,
     /// The key of each bundle this run has fetched, by name, so that none is fetched twice.
     pub(super) fetched: Mutex<HashMap<String, Key>>,
+    /// The pauses before a bundle whose download failed is downloaded again, [`LATER`].
+    pub(super) later: &'r [Duration],
 }
 
 /// A bundle in the input store, and whether this run placed it there.
@@ -556,19 +565,45 @@ impl Fetcher<'_> {
         self.download(entry).map(|key| (key, true))
     }
 
+    /// Downloads `entry` into the input store, again after each pause of `later` while it fails
+    /// in a way that trying again can change.
     fn download(&self, entry: &BundleEntry) -> Result<Key, String> {
+        let mut later = self.later.iter();
+        loop {
+            match self.download_once(entry) {
+                Err(Download::Source(error)) if transient(&error) => {
+                    let Some(pause) = later.next() else {
+                        return Err(error.to_string());
+                    };
+                    let seconds = pause.as_secs_f64();
+                    eprintln!(
+                        "{}: {error}; downloading it again in {seconds} s",
+                        entry.name
+                    );
+                    std::thread::sleep(*pause);
+                }
+                Err(Download::Source(error)) => return Err(error.to_string()),
+                Err(Download::Local(error)) => return Err(error),
+                Ok(key) => return Ok(key),
+            }
+        }
+    }
+
+    fn download_once(&self, entry: &BundleEntry) -> Result<Key, Download> {
         let mut span = self.monitor.span("fetch", "bundle", &entry.name);
         let writer = self
             .inputs
             .writer(INPUT_EXTENSION)
-            .map_err(|e| format!("input store: {e}"))?;
+            .map_err(|e| Download::Local(format!("input store: {e}")))?;
         let mut sink = Deobfuscating::new(Incoming(writer));
         let read = self
             .source
             .fetch(self.identity, entry, &mut sink)
-            .map_err(|e| e.to_string())?;
-        let Incoming(writer) = sink.finish().map_err(|e| e.to_string())?;
-        let (key, size) = writer.finish().map_err(|e| format!("input store: {e}"))?;
+            .map_err(Download::Source)?;
+        let Incoming(writer) = sink.finish().map_err(|e| Download::Local(e.to_string()))?;
+        let (key, size) = writer
+            .finish()
+            .map_err(|e| Download::Local(format!("input store: {e}")))?;
         span.bytes(read, size);
         Ok(key)
     }
@@ -602,6 +637,26 @@ impl Fetcher<'_> {
             batch.commit()
         };
         write().map_err(|e| format!("catalog: {e}"))
+    }
+}
+
+/// Why a download failed.
+enum Download {
+    /// The source failed.
+    Source(SourceError),
+    /// The input store or the bytes did.
+    Local(String),
+}
+
+/// Whether downloading again later can change how a download failed: the connection failed,
+/// stalled or was cut off, or the host answered that it could not serve the request now.
+fn transient(error: &SourceError) -> bool {
+    match error.code {
+        "network" | "length" => true,
+        "status" => error
+            .status
+            .is_some_and(|status| status == 408 || status == 429 || status >= 500),
+        _ => false,
     }
 }
 
@@ -786,6 +841,7 @@ mod tests {
                 region: "r",
                 monitor,
                 fetched: Mutex::default(),
+                later: &[],
             };
             identify(&fetcher, &all, &mut manifest, 2).unwrap();
             let key = Key::of(b"UnityFS\0plain", INPUT_EXTENSION);
@@ -848,6 +904,7 @@ mod tests {
                 region: "r",
                 monitor,
                 fetched: Mutex::default(),
+                later: &[],
             };
             // A run fetches and reads the bundles it may fetch; a listed dependency stays once.
             let mut first = listed(&all);
@@ -957,6 +1014,17 @@ mod tests {
 
         /// Runs `body` with a fetcher of `source` into the input store.
         fn with_fetcher(&self, source: &dyn Source, body: impl FnOnce(&Fetcher<'_>)) {
+            self.with_patient_fetcher(source, &[], body);
+        }
+
+        /// Runs `body` with a fetcher of `source` into the input store that downloads a bundle
+        /// again after each pause of `later`.
+        fn with_patient_fetcher(
+            &self,
+            source: &dyn Source,
+            later: &[Duration],
+            body: impl FnOnce(&Fetcher<'_>),
+        ) {
             let identity = identity();
             Monitor::watch(&self.root.join("metrics.jsonl"), |monitor| {
                 body(&Fetcher {
@@ -969,6 +1037,7 @@ mod tests {
                     region: "r",
                     monitor,
                     fetched: Mutex::default(),
+                    later,
                 });
             })
             .unwrap();
@@ -1140,6 +1209,109 @@ mod tests {
         });
         assert!(source.fetched.into_inner().unwrap().len() <= 2);
         work.remove();
+    }
+
+    /// A source of `bundles` whose downloads fail with `error` until it has failed `failures`
+    /// times.
+    struct Flaky<'a> {
+        bundles: &'a Bundles,
+        error: fn() -> cdn::SourceError,
+        failures: usize,
+        failed: AtomicUsize,
+    }
+
+    impl Source for Flaky<'_> {
+        fn identity(
+            &self,
+            previous: Option<&VersionIdentity>,
+        ) -> Result<VersionIdentity, cdn::SourceError> {
+            self.bundles.identity(previous)
+        }
+
+        fn manifest(
+            &self,
+            identity: &VersionIdentity,
+        ) -> Result<Vec<BundleEntry>, cdn::SourceError> {
+            self.bundles.manifest(identity)
+        }
+
+        fn fetch(
+            &self,
+            identity: &VersionIdentity,
+            entry: &BundleEntry,
+            sink: &mut dyn Sink,
+        ) -> Result<u64, cdn::SourceError> {
+            if self.failed.fetch_add(1, Ordering::SeqCst) < self.failures {
+                sink.write_all(b"UnityFS\0a/").unwrap();
+                return Err((self.error)());
+            }
+            self.bundles.fetch(identity, entry, sink)
+        }
+    }
+
+    /// The bundle of [`flaky`].
+    const BYTES: &[u8] = b"UnityFS\0a/one";
+
+    fn stalled() -> cdn::SourceError {
+        cdn::SourceError::new("network", "98304 bytes in 10 s")
+    }
+
+    /// What fetching one bundle from a source that fails `failures` times with `error` gives,
+    /// with two pauses before further downloads, and how many downloads it made.
+    fn flaky(error: fn() -> cdn::SourceError, failures: usize) -> (Result<Key, String>, usize) {
+        let work = Work::new(&format!("flaky-{failures}"));
+        let entry = sized("a/one", 5);
+        let mut bundles = Bundles::default();
+        bundles.bytes.insert(entry.name.clone(), BYTES.to_vec());
+        let source = Flaky {
+            bundles: &bundles,
+            error,
+            failures,
+            failed: AtomicUsize::new(0),
+        };
+        let later = [Duration::from_millis(1); 2];
+        let mut fetched = None;
+        work.with_patient_fetcher(&source, &later, |fetcher| {
+            fetched = Some(fetcher.fetch(&entry).map(|(key, _)| key));
+        });
+        let fetched = fetched.unwrap();
+        if let Ok(key) = &fetched {
+            assert_eq!(work.inputs.read(key).unwrap(), BYTES);
+        }
+        // A failed download leaves nothing in the input store.
+        assert_eq!(stored_bundles(&work.root), usize::from(fetched.is_ok()));
+        let downloads = source.failed.load(Ordering::SeqCst);
+        work.remove();
+        (fetched, downloads)
+    }
+
+    #[test]
+    fn a_bundle_whose_download_stalls_is_downloaded_again_after_a_pause() {
+        let (fetched, downloads) = flaky(stalled, 2);
+        assert!(fetched.is_ok(), "{fetched:?}");
+        assert_eq!(downloads, 3);
+
+        let (fetched, downloads) = flaky(stalled, 3);
+        assert_eq!(fetched.unwrap_err(), "network: 98304 bytes in 10 s");
+        assert_eq!(downloads, 3);
+
+        let unavailable = || cdn::SourceError {
+            status: Some(503),
+            ..cdn::SourceError::new("status", "HTTP 503")
+        };
+        assert_eq!(flaky(unavailable, 1).1, 2);
+    }
+
+    #[test]
+    fn a_bundle_the_source_refuses_is_not_downloaded_again() {
+        let missing = || cdn::SourceError {
+            status: Some(404),
+            ..cdn::SourceError::new("status", "HTTP 404")
+        };
+        let (fetched, downloads) = flaky(missing, 1);
+        assert_eq!(fetched.unwrap_err(), "status: HTTP 404");
+        assert_eq!(downloads, 1);
+        assert_eq!(flaky(|| cdn::SourceError::new("decode", "bad"), 1).1, 1);
     }
 
     /// A source of `bundles` that panics when it fetches `fatal`.

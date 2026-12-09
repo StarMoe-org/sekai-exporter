@@ -818,6 +818,7 @@ impl Opened {
             region: &key,
             monitor,
             fetched: Mutex::default(),
+            later: &fetch::LATER,
         };
         let cache = BoundedBlockCache::new(BLOCK_CACHE_BYTES);
         let indexes =

@@ -17,8 +17,12 @@ use serde_json::{Value as Json, json};
 const ENGINE: i32 = 9;
 const ENGINE_FILE: &str = "Library/unity default resources";
 
-/// One bundle with one file, holding the given objects.
+/// One bundle with one file, holding the given objects, and the objects of a bundle it depends on,
+/// bundle 1, which its references name by [`OTHER`].
 struct Bundle(Vec<Object>);
+
+/// The file that names the bundle a bundle depends on.
+const OTHER: i32 = 1;
 
 impl Context for Bundle {
     fn object(&self, id: ObjectId) -> Result<Object, ConvertError> {
@@ -29,11 +33,21 @@ impl Context for Bundle {
             .ok_or_else(|| ConvertError::new("missing_object", "no such object"))
     }
 
-    fn resolve(&self, _from: ObjectId, reference: PPtr) -> Result<Option<ObjectId>, ConvertError> {
+    fn resolve(&self, from: ObjectId, reference: PPtr) -> Result<Option<ObjectId>, ConvertError> {
         if reference.path_id == 0 {
             return Ok(None);
         }
-        self.object(id(reference.path_id)).map(|o| Some(o.id))
+        let bundle = match reference.file_id {
+            0 => from.bundle,
+            OTHER => 1,
+            _ => return Err(ConvertError::new("missing_object", "in no bundle")),
+        };
+        let id = ObjectId {
+            bundle,
+            file: 0,
+            path_id: reference.path_id,
+        };
+        self.object(id).map(|o| Some(o.id))
     }
 
     fn resource(&self, _: ObjectId, path: &str, _: u64, _: u64) -> Result<Chunk<'_>, ConvertError> {
@@ -1229,6 +1243,49 @@ fn a_music_item_lists_its_keyboard_adjusters_alone() {
     // Neither the stage nor the penlights list it.
     let stage = convert_with(&MusicVideoStage, &music_item()).unwrap();
     assert_eq!(roles(&stage), ["model", "texture/0"]);
+    let penlights = convert_with(&MusicVideoPenlight, &music_item()).unwrap();
+    assert_eq!(roles(&penlights), ["model", "texture/0"]);
+}
+
+#[test]
+fn a_music_item_holds_a_texture_of_another_item_bundle() {
+    let mut bundle = music_item();
+    // The texture is in the bundle of another item, as 0027 reads those of 0025.
+    let texture = bundle.0.iter_mut().find(|o| o.id.path_id == 33).unwrap();
+    texture.id.bundle = 1;
+    let mut material = material(31, "mtl_itm_00", 33);
+    let Value::Struct(fields) = &mut material.fields else {
+        panic!("not a structure")
+    };
+    let properties = &mut fields
+        .iter_mut()
+        .find(|(n, _)| n == "m_SavedProperties")
+        .unwrap()
+        .1;
+    let Value::Struct(properties) = properties else {
+        panic!("not a structure")
+    };
+    let Value::Map(textures) = &mut properties[0].1 else {
+        panic!("not a map")
+    };
+    let Value::Struct(main) = &mut textures[0].1 else {
+        panic!("not a structure")
+    };
+    main[0].1 = Value::PPtr(PPtr {
+        file_id: OTHER,
+        path_id: 33,
+    });
+    bundle.0.retain(|o| o.id.path_id != 31);
+    bundle.0.push(material);
+    let asset = convert_with(&MusicVideoItem, &bundle).unwrap();
+    assert_eq!(roles(&asset), ["model", "components", "texture/0"]);
+    let model = model(&asset);
+    assert_eq!(model["images"][0]["name"], "tex_itm_04_C");
+    assert_eq!(model["images"][0]["uri"], "texture/0.png");
+    assert_eq!(
+        model["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"],
+        0
+    );
 }
 
 #[test]

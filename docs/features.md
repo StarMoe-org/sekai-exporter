@@ -41,7 +41,7 @@ In `sekai-moesekai`, specific to this game, for the default consumer:
 | `episode` | Story episodes: one table row with every asset it refers to resolved |
 | `virtual-live` | The [scripts](spec/virtual-live-script.md) and [timelines](spec/virtual-live-timeline.md) of virtual lives |
 | `costume` | Costume parts, motions and combinations for 3D viewing, in the [costume forms](spec/costume.md) |
-| `music-video` | The data, the timelines with their clips as [clip binaries](spec/clip-binaries.md), the stages and stage decorations, the camera decorations, the penlights and the effects of the 3D music videos, in the [music video forms](spec/music-video.md), the [music video stage form](spec/music-video-stage.md), the [camera decoration form](spec/music-video-camera-decoration.md), the [penlight form](spec/music-video-penlight.md) and the [effect form](spec/music-video-effect.md) |
+| `music-video` | The data, the timelines with their clips as [clip binaries](spec/clip-binaries.md), the stages and stage decorations, the camera decorations, the penlights, the instruments and props of the performers and the effects of the 3D music videos, in the [music video forms](spec/music-video.md), the [music video stage form](spec/music-video-stage.md), the [camera decoration form](spec/music-video-camera-decoration.md), the [penlight form](spec/music-video-penlight.md), the [item form](spec/music-video-item.md) and the [effect form](spec/music-video-effect.md) |
 
 `costume` produces the `costume-model` and `costume-motion` forms, and from the game data tables the `costume-role` form, one per character and unit with every part it can wear, and the `costume` form, the looks of each costume.
 

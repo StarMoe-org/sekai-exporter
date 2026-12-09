@@ -68,6 +68,7 @@ pub fn converters() -> Vec<Box<dyn Converter>> {
         Box::new(sekai_moesekai::music_video_stage::MusicVideoStage),
         Box::new(sekai_moesekai::music_video_stage::MusicVideoCameraDecoration),
         Box::new(sekai_moesekai::music_video_stage::MusicVideoPenlight),
+        Box::new(sekai_moesekai::music_video_stage::MusicVideoItem),
         Box::new(sekai_moesekai::music_video_effect::MusicVideoEffect),
     ]
 }

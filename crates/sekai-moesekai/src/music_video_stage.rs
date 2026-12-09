@@ -1,12 +1,13 @@
-//! The models of the music videos: their stages and stage decorations, camera decorations and
-//! penlights, each a prefab the game loads by name.
+//! The models of the music videos: their stages and stage decorations, camera decorations,
+//! penlights and music items, each a prefab the game loads by name.
 //!
 //! [`MusicVideoStage`] produces the `music-video-stage` form, specified in
 //! `docs/spec/music-video-stage.md`, [`MusicVideoCameraDecoration`] the
 //! `music-video-camera-decoration` form, specified in `docs/spec/music-video-camera-decoration.md`,
-//! and [`MusicVideoPenlight`] the `music-video-penlight` form, specified in
-//! `docs/spec/music-video-penlight.md`. The three write a prefab alike and differ in the scripts
-//! they list and in the choices of their model files.
+//! [`MusicVideoPenlight`] the `music-video-penlight` form, specified in
+//! `docs/spec/music-video-penlight.md`, and [`MusicVideoItem`] the `music-video-item` form,
+//! specified in `docs/spec/music-video-item.md`. The four write a prefab alike and differ in the
+//! scripts they list and in the choices of their model files.
 
 use std::collections::BTreeMap;
 
@@ -43,6 +44,9 @@ pub(crate) const STAGE_SCRIPTS: &[&str] = &[
 const CAMERA_DECORATION_SCRIPT: &str = "Assembly-CSharp/Sekai.CameraDecoration";
 /// The script of the penlights that the music video player runs.
 const PENLIGHT_SCRIPT: &str = "Assembly-CSharp/Sekai.Live.PenlightParameter";
+/// The script of the parts of a keyboard among the music items, which the game moves by the heel
+/// offset of the performer.
+const KEYBOARD_ADJUSTER_SCRIPT: &str = "Assembly-CSharp/Sekai.Core.KeyboardAdjuster";
 /// The keys of a node that say where its renderer stands among the transparent renderers, each
 /// with the field of the renderer it holds. A key is written when its value is not 0.
 const SORTING_KEYS: [(&str, &str); 2] = [
@@ -85,6 +89,14 @@ const CAMERA_DECORATION: ModelForm = ModelForm {
 /// of four components.
 const PENLIGHT: ModelForm = ModelForm {
     scripts: &[&[PENLIGHT_SCRIPT]],
+    controllers: true,
+    custom_attributes: true,
+};
+
+/// The music items, the instruments and props of the performers, with the choices of the other
+/// forms that keep their model files valid glTF.
+const MUSIC_ITEM: ModelForm = ModelForm {
+    scripts: &[&[KEYBOARD_ADJUSTER_SCRIPT]],
     controllers: true,
     custom_attributes: true,
 };
@@ -236,6 +248,42 @@ impl Converter for MusicVideoPenlight {
 
     fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
         PENLIGHT.convert(root, cx)
+    }
+
+    fn cost(&self, _root: ObjectId, _object: &ObjectIndex, _cx: &dyn Context) -> Cost {
+        model_cost()
+    }
+}
+
+/// A music item of the music videos: an instrument, a microphone or a prop that a performer holds,
+/// which the game places below the performers and moves by their timeline.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MusicVideoItem;
+
+impl Converter for MusicVideoItem {
+    fn name(&self) -> &'static str {
+        "music-video-item"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn encoders(&self) -> sekai_convert::Encoders {
+        sekai_convert::Encoders::IMAGE
+    }
+
+    fn is_root(
+        &self,
+        object: &ObjectIndex,
+        script: Option<&str>,
+        container_paths: &[String],
+    ) -> bool {
+        roots::music_video_item(object, script, container_paths)
+    }
+
+    fn convert(&self, root: ObjectId, cx: &dyn Context) -> Result<Option<Asset>, ConvertError> {
+        MUSIC_ITEM.convert(root, cx)
     }
 
     fn cost(&self, _root: ObjectId, _object: &ObjectIndex, _cx: &dyn Context) -> Cost {

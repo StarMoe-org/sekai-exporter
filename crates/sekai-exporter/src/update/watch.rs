@@ -1,7 +1,9 @@
 //! Keeping the sites of regions up to date: `update --watch`.
 
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use sekai_catalog::MemoryHoldings;
 
@@ -43,10 +45,10 @@ pub(super) fn watch(options: &Options, interval: Duration) -> Result<bool, lexop
 /// Brings `region` up to its current version at `site` when it changed, and returns whether the
 /// region is at its current version.
 ///
-/// With a bucket, the update works in `<output>/<region>`, which is removed after it, so that
-/// nothing builds up from one update to the next, and each bundle leaves it as soon as the
-/// evaluation is done with it. The metrics of the last update of the region
-/// are kept in `<output>/<region>.metrics.jsonl`.
+/// With a bucket, the update works in `<output>/<region>`, which is emptied before and after it
+/// but for what [`KEPT`] names, so that nothing else builds up from one update to the next, and
+/// each bundle leaves it as soon as the evaluation is done with it. The metrics of the last
+/// update of the region are kept in `<output>/<region>.metrics.jsonl`.
 fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Result<bool, String> {
     let scratch = matches!(site, Site::Bucket(_));
     let work = if scratch {
@@ -65,7 +67,12 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
         return Ok(true);
     };
     println!("{} {} {change}", run.state_key(), looked.version);
-    std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let emptied = |e: io::Error| format!("{}: {e}", work.display());
+    if scratch {
+        empty(&work).map_err(emptied)?;
+    } else {
+        fs::create_dir_all(&work).map_err(emptied)?;
+    }
     let metrics = options.output.join(format!("{region}.metrics.jsonl"));
     let updated = site.while_held(&format!("watch {region}"), || {
         Monitor::watch(&metrics, |monitor| {
@@ -78,10 +85,51 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
         })
     });
     if scratch {
-        std::fs::remove_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+        empty(&work).map_err(emptied)?;
     }
     let updated = updated?.map_err(|e| format!("{}: {e}", metrics.display()))?;
     updated.map_err(|e| e.to_string())
+}
+
+/// What the work directory of a watching update with a bucket keeps from one update to the next:
+/// the catalog, which knows the SHA-256 of each bundle the updates fetched under its declared
+/// hash, and the indexes of those bundles, by that SHA-256. With both, a new form evaluates again
+/// only the units that have its roots, instead of every unit. Each is a cache that the update
+/// checks as it opens it, and removing them costs only one update that evaluates every unit.
+const KEPT: [&str; 2] = ["catalog.redb", "indexes.redb"];
+
+/// The file of the work directory that names the layout of what it keeps, [`LAYOUT`].
+const LAYOUT_FILE: &str = "kept";
+
+/// The layout of what the work directory keeps. A work directory that names another one, or none,
+/// keeps nothing, so that a new layout never takes what an earlier one left for its own.
+const LAYOUT: &str = "1";
+
+/// Empties the work directory `work` of a watching update, which it creates when there is none,
+/// but for the files that [`KEPT`] names, while it names the current [`LAYOUT`]. Afterwards it
+/// names that layout.
+fn empty(work: &Path) -> io::Result<()> {
+    fs::create_dir_all(work)?;
+    let layout = work.join(LAYOUT_FILE);
+    let current = fs::read(&layout).is_ok_and(|named| named == LAYOUT.as_bytes());
+    for entry in fs::read_dir(work)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let file = entry.file_type()?.is_file();
+        let kept = current && file && (name == LAYOUT_FILE || KEPT.iter().any(|k| name == *k));
+        if kept {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    if !current {
+        fs::write(&layout, LAYOUT)?;
+    }
+    Ok(())
 }
 
 /// A region that `update --watch` keeps up to date, and when it is looked at next.
@@ -129,6 +177,72 @@ impl<'o> Watched<'o> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names of the entries of `directory`, sorted.
+    fn names(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A work directory as an update leaves it: the catalog, the indexes, the downloads, the
+    /// store, a catalog set aside as damaged and the ledger.
+    fn worked(name: &str) -> std::path::PathBuf {
+        let work = std::env::temp_dir().join(format!("sekai-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&work);
+        for directory in ["inputs/ab", "store/cd"] {
+            fs::create_dir_all(work.join(directory)).unwrap();
+            fs::write(work.join(directory).join("file"), b"bytes").unwrap();
+        }
+        for file in KEPT
+            .into_iter()
+            .chain(["catalog.redb.corrupt", "ledger.jsonl"])
+        {
+            fs::write(work.join(file), b"bytes").unwrap();
+        }
+        work
+    }
+
+    #[test]
+    fn a_work_directory_keeps_only_the_catalog_and_the_indexes_of_its_layout() {
+        let work = worked("watch-empty");
+        // A directory that names no layout, as an earlier exporter left it, keeps nothing.
+        empty(&work).unwrap();
+        assert_eq!(names(&work), [LAYOUT_FILE]);
+
+        let work = worked("watch-empty");
+        fs::write(work.join(LAYOUT_FILE), LAYOUT).unwrap();
+        empty(&work).unwrap();
+        assert_eq!(names(&work), ["catalog.redb", "indexes.redb", LAYOUT_FILE]);
+        empty(&work).unwrap();
+        assert_eq!(names(&work), ["catalog.redb", "indexes.redb", LAYOUT_FILE]);
+
+        // Another layout keeps nothing either.
+        fs::write(work.join(LAYOUT_FILE), "0").unwrap();
+        empty(&work).unwrap();
+        assert_eq!(names(&work), [LAYOUT_FILE]);
+        assert_eq!(fs::read(work.join(LAYOUT_FILE)).unwrap(), LAYOUT.as_bytes());
+        fs::remove_dir_all(&work).unwrap();
+
+        // A directory that is not there is made.
+        empty(&work).unwrap();
+        assert_eq!(names(&work), [LAYOUT_FILE]);
+        fs::remove_dir_all(&work).unwrap();
+    }
+
+    #[test]
+    fn a_kept_name_that_is_a_directory_is_removed() {
+        let work = worked("watch-empty-directory");
+        fs::write(work.join(LAYOUT_FILE), LAYOUT).unwrap();
+        fs::remove_file(work.join("indexes.redb")).unwrap();
+        fs::create_dir(work.join("indexes.redb")).unwrap();
+        empty(&work).unwrap();
+        assert_eq!(names(&work), ["catalog.redb", LAYOUT_FILE]);
+        fs::remove_dir_all(&work).unwrap();
+    }
 
     #[test]
     fn a_region_that_fails_waits_longer_each_time_up_to_a_day() {

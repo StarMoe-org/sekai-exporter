@@ -19,7 +19,7 @@ ID 至少写成四位数字。
 
 - 用每个材质所指明的着色器（一个[着色器程序](shader-program.zh-CN.md)）绘制每个渲染器，按渲染队列的顺序，并按引擎的方式给透明的渲染器排序；
 - 按游戏的方式绑定视频 `stage` [时间轴](music-video.zh-CN.md#music-video-timeline)的轨道：以某个模型命名的动画轨道，经由该模型根上的 Animator 驱动根以下的节点；其余轨道绑定到模型的脚本上，控制组按其节点的名称绑定，其他的各有规则；
-- 每一帧运行模型的脚本（第 2 节）；
+- 每一帧运行模型的脚本（§2）；
 - 视频替换贴图（`stageInfo.overrideTexture`）时，把资源包 `live_pv/model/stage_override_texture/<视频 id>` 中的贴图交给材质的 `_MainTex`、`_ColorTex`、`_LightMapTex` 与 `_SubTex` 属性：该资源包中的一张贴图替换同名的贴图（`Sekai.Core.StageFactory.OverrideTexture`）。这些贴图是[贴图形式](texture.zh-CN.md)的资产，模型中一张贴图的名称就是它在模型文件中的图像的名称。
 
 本形式按游戏存储的样子给出一个舞台或一个布景。它不解析视频用的是哪些，不替换贴图，也不播放时间轴。
@@ -47,7 +47,7 @@ ID 至少写成四位数字。
 | `Assembly-CSharp/Sekai.Rendering.PlanarReflection` | 把所在节点以下的网格标为舞台镜面反射的镜面 |
 | `Assembly-CSharp/Sekai.Rendering.WaterSurfaceController` | 标出由时间轴的轨道驱动的水面 |
 
-舞台的两种脚本没有列出，因为它们的字段引用了预制体之外的对象，组件文档无法容纳：`Sekai.Rendering.LensFlareSettings`，其光斑图集是另一个资源包中的对象；`TMPro.TextMeshPro`，其字体与材质也是。显示镜头光斑与文字需要本形式以后的版本。`Animator` 也没有列出：播放器只需要知道哪些游戏对象带有它，这由 `animator` 键说明，而它的 Avatar 是预制体之外的对象。游戏舞台中没有哪个 Animator 指明控制器。
+舞台的两种脚本没有列出，因为它们的字段引用了预制体之外的对象，组件文档无法容纳：`Sekai.Rendering.LensFlareSettings`，其光斑图集是另一个资源包中的对象；`TMPro.TextMeshPro`，其字体与材质也是。显示镜头光斑与文字需要本形式以后的版本。`Animator` 也没有列出：播放器只需要知道哪些游戏对象带有它，这由 `animator` 键说明，而它的 Avatar 是预制体之外的对象。游戏中有一个布景，即 `0769` 的布景，其 Animator 指明了控制器；它是一个既不含 clip（`m_AnimationClips`）也不含状态机行为（`m_StateMachineBehaviours`）的 `AnimatorController`，因此它的状态不播放任何动作，也不运行任何脚本，Animator 只由时间轴的轨道驱动它的节点，与没有控制器的 Animator 一样。这样的控制器被略过：节点带有没有控制器的 Animator 的键。游戏舞台中没有其他 Animator 指明控制器。
 
 游戏舞台的其他组件只有不绘制任何东西的 `MeshCollider` 与文字的 `RectTransform`，本形式两者都不携带。舞台中没有灯光、相机或粒子系统。
 
@@ -80,8 +80,8 @@ ID 至少写成四位数字。
 
 | 情况 | 结果 |
 |---|---|
-| 渲染器没有把 `m_SortingLayer` 或 `m_SortingOrder` 存为整数，`SkinnedMeshRenderer` 没有存 `m_Mesh` 或 `m_UpdateWhenOffscreen`，或者节点带有其包围盒（§2）的 `SkinnedMeshRenderer` 没有存 `m_RootBone`、`m_Bones` 或有限的 `m_AABB` | 错误 `malformed` |
-| `Animator` 指明了控制器（`m_Controller`）；或者节点带有其包围盒的 `SkinnedMeshRenderer`，其 `m_RootBone` 不是预制体的游戏对象，或在渲染器没有骨骼时是它自己以外的游戏对象，以致模型文件没有指明包围盒的坐标系 | 错误 `unsupported` |
+| `Animator` 指明的 `AnimatorController` 没有把 `m_AnimationClips` 或 `m_StateMachineBehaviours` 存为数组，渲染器没有把 `m_SortingLayer` 或 `m_SortingOrder` 存为整数，`SkinnedMeshRenderer` 没有存 `m_Mesh` 或 `m_UpdateWhenOffscreen`，或者节点带有其包围盒（§2）的 `SkinnedMeshRenderer` 没有存 `m_RootBone`、`m_Bones` 或有限的 `m_AABB` | 错误 `malformed` |
+| `Animator` 指明的控制器（`m_Controller`）不是没有 clip 与状态机行为的 `AnimatorController`（§2）；或者节点带有其包围盒的 `SkinnedMeshRenderer`，其 `m_RootBone` 不是预制体的游戏对象，或在渲染器没有骨骼时是它自己以外的游戏对象，以致模型文件没有指明包围盒的坐标系 | 错误 `unsupported` |
 
 ## 4. 容器
 
@@ -96,18 +96,18 @@ ID 至少写成四位数字。
 - 根规则：按路径与类选中这两个预制体，不选同一资源包中的其他预制体和模型文件，也不选其他资源包中同名的预制体；
 - 成员及其顺序，包括有和没有所列脚本的情形；
 - `animator`、排序键在为 0 和不为 0 时的情形，以及 `bounds` 及其镜像后的中心，并且没有网格的渲染器和设了 `m_UpdateWhenOffscreen` 的渲染器没有它；
-- 带有控制器的 Animator 给出 `unsupported`；没有骨骼的渲染器，根骨骼为它自己的游戏对象时保留包围盒，为其他游戏对象或预制体之外的对象时给出 `unsupported`；
+- 控制器没有 clip 与状态机行为的 Animator，给出与没有控制器时相同的模型文件与组件文档；控制器带有 clip、带有状态机行为或属于其他类时给出 `unsupported`，控制器没有存其列表时给出 `malformed`；没有骨骼的渲染器，根骨骼为它自己的游戏对象时保留包围盒，为其他游戏对象或预制体之外的对象时给出 `unsupported`；
 - 所列脚本连同它们彼此之间的引用被写出，没有列出的脚本可以引用预制体之外的对象，而列出的脚本这样做时结果是 `unsupported`；
 - 没有顶点的网格什么也不画，不加入网格、材质或图像；
 - 绘制引擎网格的渲染器写出它的材质，这些材质连同其贴图在文件中；
 - 同一个预制体给出相同的字节。
 
-在真实资源包上，对一个版本的每个舞台与布景，连同它们依赖的资源包一起运行本形式，并说明每一个没有产出的资产。模型文件通过 Khronos glTF Validator 检查且无错误。从同一批资源包的对象文档中，按类与脚本统计每个预制体的组件及其指向预制体之外的引用，以核对第 2 节的列表包含了舞台中引用都留在预制体之内的每种脚本，并核对没有 Animator 带有控制器。把每个 `live_pv/model/stage_override_texture` 资源包中贴图的名称，与其视频的舞台和布景的图像名称比较，也与它们的容器路径中的文件名比较（贴图资产就以后者命名）。
+在真实资源包上，对一个版本的每个舞台与布景，连同它们依赖的资源包一起运行本形式，并说明每一个没有产出的资产。模型文件通过 Khronos glTF Validator 检查且无错误。从同一批资源包的对象文档中，按类与脚本统计每个预制体的组件及其指向预制体之外的引用，以核对第 2 节的列表包含了舞台中引用都留在预制体之内的每种脚本，并核对除了什么也不驱动的控制器以外，没有 Animator 带有控制器。把每个 `live_pv/model/stage_override_texture` 资源包中贴图的名称，与其视频的舞台和布景的图像名称比较，也与它们的容器路径中的文件名比较（贴图资产就以后者命名）。
 
 ## 6. 版本
 
 | 版本 | 改动 |
 |---|---|
-| 1 | 第一个版本，对应[模型文件](model.zh-CN.md)的版本 2 |
+| 1 | 第一个版本，对应[模型文件](model.zh-CN.md)的版本 2。修订 1 转换 Animator 指明了什么也不驱动的控制器（§2）的舞台，修订 0 曾拒绝它们 |
 
 上述任何内容的改动，或其所用格式的改动，都会改变版本。

@@ -47,7 +47,7 @@ The component document lists the `MonoBehaviour` components with these scripts:
 | `Assembly-CSharp/Sekai.Rendering.PlanarReflection` | Marks the meshes below its node as the mirror of the stage's reflection |
 | `Assembly-CSharp/Sekai.Rendering.WaterSurfaceController` | Marks the water surface a track of the timeline drives |
 
-Two scripts of stages are not listed, because their fields refer to objects outside the prefab, which a component document cannot hold: `Sekai.Rendering.LensFlareSettings`, whose flare atlas is an object of another bundle, and `TMPro.TextMeshPro`, whose font and material are. Showing lens flares and text needs a later version of the form. An `Animator` is not listed either: the player needs to know only which game objects have one, which the key `animator` says, and its avatar is an object outside the prefab. No animator of the game's stages names a controller.
+Two scripts of stages are not listed, because their fields refer to objects outside the prefab, which a component document cannot hold: `Sekai.Rendering.LensFlareSettings`, whose flare atlas is an object of another bundle, and `TMPro.TextMeshPro`, whose font and material are. Showing lens flares and text needs a later version of the form. An `Animator` is not listed either: the player needs to know only which game objects have one, which the key `animator` says, and its avatar is an object outside the prefab. One decoration of the game, that of `0769`, has animators that name a controller; it is an `AnimatorController` that holds no clip (`m_AnimationClips`) and no state machine behaviour (`m_StateMachineBehaviours`), so its states play no motion and run no script, and the animator moves its nodes only by the tracks of the timeline, as one without a controller does. Such a controller is passed over: the node has the keys of an animator without one. No other animator of the game's stages names a controller.
 
 The other components of the game's stages are a `MeshCollider`, which draws nothing, and the `RectTransform` of a text, and the form carries neither. The stages hold no lights, cameras or particle systems.
 
@@ -80,8 +80,8 @@ The model file and the component document are read from the root as their pages 
 
 | Case | Result |
 |---|---|
-| A renderer does not store `m_SortingLayer` or `m_SortingOrder` as integers, a `SkinnedMeshRenderer` does not store `m_Mesh` or `m_UpdateWhenOffscreen`, or one whose box the node has (§2) does not store `m_RootBone`, `m_Bones` or a finite `m_AABB` | Error `malformed` |
-| An `Animator` names a controller (`m_Controller`), or the `m_RootBone` of a `SkinnedMeshRenderer` whose box the node has is not a game object of the prefab, or is another game object than its own while the renderer has no bones, so that the model file does not name the frame of the box | Error `unsupported` |
+| An `AnimatorController` that an `Animator` names does not store `m_AnimationClips` or `m_StateMachineBehaviours` as arrays, a renderer does not store `m_SortingLayer` or `m_SortingOrder` as integers, a `SkinnedMeshRenderer` does not store `m_Mesh` or `m_UpdateWhenOffscreen`, or one whose box the node has (§2) does not store `m_RootBone`, `m_Bones` or a finite `m_AABB` | Error `malformed` |
+| An `Animator` names a controller (`m_Controller`) that is not an `AnimatorController` without clips and state machine behaviours (§2), or the `m_RootBone` of a `SkinnedMeshRenderer` whose box the node has is not a game object of the prefab, or is another game object than its own while the renderer has no bones, so that the model file does not name the frame of the box | Error `unsupported` |
 
 ## 4. Container
 
@@ -96,18 +96,18 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video_stage.rs`), objects 
 - the root rule: the two prefabs by path and class, and neither the other prefabs and model files of the same bundles nor prefabs of the same name in other bundles;
 - the members and their order, with and without listed scripts;
 - `animator`, the sorting keys when they are and are not 0, and `bounds` with its mirrored centre, absent for a renderer without a mesh and for one that sets `m_UpdateWhenOffscreen`;
-- that an animator with a controller gives `unsupported`, and that a renderer without bones keeps its box when its root bone is its own game object and gives `unsupported` when it is another game object or an object outside the prefab;
+- that an animator whose controller has no clips and no state machine behaviours gives the same model file and component document as one without a controller, that a controller with a clip, with a state machine behaviour or of another class gives `unsupported`, and one that does not store its lists `malformed`, and that a renderer without bones keeps its box when its root bone is its own game object and gives `unsupported` when it is another game object or an object outside the prefab;
 - that the listed scripts are written with their references to each other, that a script that is not listed may refer outside the prefab, and that a listed one that does gives `unsupported`;
 - that a mesh without vertices draws nothing and adds no mesh, material or image;
 - that a renderer of a mesh of the engine names its materials, which are in the file with their textures;
 - that the same prefab gives the same bytes.
 
-On real bundles, the form is run on every stage and decoration of a version together with the bundles they depend on, and every asset that is not produced is explained. The model files pass the Khronos glTF Validator without errors. The components of every prefab are counted by class and script from the object documents of the same bundles, with the references that leave the prefab, to check that the list of section 2 holds every script of a stage whose references stay inside it and that no animator has a controller. The names of the textures of every `live_pv/model/stage_override_texture` bundle are compared with the image names of the stage and the decorations of its video, and with the file names of their container paths, which name their texture assets.
+On real bundles, the form is run on every stage and decoration of a version together with the bundles they depend on, and every asset that is not produced is explained. The model files pass the Khronos glTF Validator without errors. The components of every prefab are counted by class and script from the object documents of the same bundles, with the references that leave the prefab, to check that the list of section 2 holds every script of a stage whose references stay inside it and that no animator has a controller other than one that animates nothing. The names of the textures of every `live_pv/model/stage_override_texture` bundle are compared with the image names of the stage and the decorations of its video, and with the file names of their container paths, which name their texture assets.
 
 ## 6. Version
 
 | Version | Change |
 |---|---|
-| 1 | First version, for version 2 of [model files](model.md) |
+| 1 | First version, for version 2 of [model files](model.md). Revision 1 converts the stages whose animators name a controller that animates nothing (§2), which revision 0 refused |
 
 A change to any of the above, or to a format the form uses, changes the version.

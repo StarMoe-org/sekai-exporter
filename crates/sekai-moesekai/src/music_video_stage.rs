@@ -24,6 +24,8 @@ use crate::roots;
 const MESH_RENDERER: i32 = 23;
 /// The class ID of `Animator`.
 const ANIMATOR: i32 = 95;
+/// The class ID of `AnimatorController`.
+const ANIMATOR_CONTROLLER: i32 = 91;
 /// The class ID of `SkinnedMeshRenderer`.
 const SKINNED_MESH_RENDERER: i32 = 137;
 
@@ -63,7 +65,8 @@ struct ModelForm {
     /// The scripts its component document lists.
     scripts: &'static [&'static [&'static str]],
     /// Whether an animator that names a controller is written with the key `animatorController`.
-    /// Otherwise it fails the asset as unsupported.
+    /// Otherwise a controller that animates nothing is passed over, and any other fails the asset
+    /// as unsupported.
     controllers: bool,
     /// Whether the vertex channels that glTF's attribute of their kind cannot hold are written as
     /// attributes of the application.
@@ -160,6 +163,12 @@ impl Converter for MusicVideoStage {
     }
 
     fn version(&self) -> u32 {
+        1
+    }
+
+    /// Revision 1 converts the stages whose animators name a controller that animates nothing,
+    /// which revision 0 refused.
+    fn revision(&self) -> u32 {
         1
     }
 
@@ -296,7 +305,7 @@ impl Converter for MusicVideoItem {
 struct ModelNodes<'a> {
     prefab: &'a Prefab,
     /// Whether an animator that names a controller is written with `animatorController`, rather
-    /// than failing the asset.
+    /// than failing the asset unless the controller animates nothing.
     controllers: bool,
 }
 
@@ -313,19 +322,45 @@ impl NodeKeys for ModelNodes<'_> {
         let mut keys = BTreeMap::new();
         let components = node.components();
         if let Some(animator) = components.iter().find(|c| c.class_id == ANIMATOR) {
-            if reference(&animator.fields, "m_Controller")?.path_id != 0 {
-                if !self.controllers {
+            let controller = reference(&animator.fields, "m_Controller")?;
+            if controller.path_id != 0 {
+                if self.controllers {
+                    keys.insert("animatorController".to_owned(), json!(true));
+                } else if !animates_nothing(animator.id, controller, cx)? {
                     return Err(unsupported(
-                        "an animator has a controller, which the form does not carry",
+                        "an animator has a controller that animates, which the form does not carry",
                     ));
                 }
-                keys.insert("animatorController".to_owned(), json!(true));
             }
             keys.insert("animator".to_owned(), json!(true));
         }
         renderer_keys(node, self.prefab, cx, &mut keys)?;
         Ok(keys)
     }
+}
+
+/// Whether the controller an animator `from` names is an `AnimatorController` that holds no clip
+/// and no state machine behaviour: its states play no motion and run no script, so the animator
+/// moves its nodes only by the tracks of the timeline, as one without a controller does.
+fn animates_nothing(
+    from: ObjectId,
+    controller: PPtr,
+    cx: &dyn Context,
+) -> Result<bool, ConvertError> {
+    let Some(controller) = cx.resolve(from, controller)? else {
+        return Ok(true);
+    };
+    let controller = cx.object(controller)?;
+    if controller.class_id != ANIMATOR_CONTROLLER {
+        return Ok(false);
+    }
+    let empty = |name: &str| -> Result<bool, ConvertError> {
+        field(&controller.fields, name)?
+            .as_array()
+            .map(|items| items.is_empty())
+            .ok_or_else(|| malformed(format!("{name} is not an array")))
+    };
+    Ok(empty("m_AnimationClips")? && empty("m_StateMachineBehaviours")?)
 }
 
 /// Adds the keys of the renderer of `node`, a game object of `prefab`, to `keys`: where it stands

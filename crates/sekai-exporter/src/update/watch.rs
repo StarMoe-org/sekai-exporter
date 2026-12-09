@@ -30,6 +30,14 @@ pub(super) fn watch(options: &Options, interval: Duration) -> Result<bool, lexop
         .iter()
         .map(|region| Watched::new(region))
         .collect();
+    // An update that a stopped process left behind leaves its downloads now, not at the next
+    // change of its region.
+    if bucket.is_some() {
+        for region in &options.regions {
+            let work = options.output.join(region);
+            empty(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+        }
+    }
     let every = interval.as_secs();
     println!("watching {} every {every} s", options.regions.join(" "));
     loop {

@@ -104,7 +104,7 @@
 | `music-video-stage`：舞台与舞台布景 | 已完成 | [音乐视频舞台](spec/music-video-stage.zh-CN.md)。舞台的镜头光斑与文字对象不在版本 1 之内 |
 | `music-video-camera-decoration`：相机前面的装饰 | 已完成 | [音乐视频镜头装饰](spec/music-video-camera-decoration.zh-CN.md)。文字、粒子与 Animator 的控制器不在版本 1 之内 |
 | `music-video-penlight`：观众的荧光棒 | 已完成 | [音乐视频荧光棒](spec/music-video-penlight.zh-CN.md) |
-| `music-video-effect`：特效 | 已完成 | [音乐视频特效](spec/music-video-effect.zh-CN.md)：`effect` 这个 part 的时间轴，其预制体作为同一模型文件的各个场景，其粒子系统作为版本 2 的组件文档，只有特效携带的着色器作为着色器程序文档（版本 2）。本形式不模拟粒子 |
+| `music-video-effect`：特效 | 已完成 | [音乐视频特效](spec/music-video-effect.zh-CN.md)：`effect` 这个 part 的时间轴，其预制体作为同一模型文件的各个场景，其粒子系统作为版本 2 的组件文档，只有特效携带的着色器作为着色器程序文档；形式版本 2。本形式不模拟粒子 |
 | `shader-program` | 已完成 | [着色器程序](spec/shader-program.zh-CN.md)。容器列出的每个着色器，在 feature `shader` 之下 |
 | Clip 二进制 | 已完成 | [Clip 二进制](spec/clip-binaries.zh-CN.md) |
 

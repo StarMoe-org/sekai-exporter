@@ -54,6 +54,7 @@ impl Converter for ShaderProgram {
         "shader-program"
     }
 
+    // Bump the version of `music-video-effect` with this one: it carries the same documents.
     fn version(&self) -> u32 {
         1
     }
@@ -113,6 +114,10 @@ fn decompressed_size(shader: &Value) -> Option<u64> {
 }
 
 /// The document of the shader whose fields are `shader`, the one member of its asset.
+///
+/// The `music-video-effect` form writes this document too, as its members `shader/<n>`: a change
+/// to its bytes needs a new version of both forms, since the identities of the effect units hold
+/// only the version of their own form.
 pub fn document(shader: &Value) -> Result<Vec<u8>, ConvertError> {
     let form = field(shader, "m_ParsedForm")?;
     let name = text(form, "m_Name")?;

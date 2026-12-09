@@ -193,6 +193,7 @@ fn converters_cover_every_form() {
             "scenario-background",
             "scenario-prefab",
             "costume-model",
+            "costume-optional-transform",
             "costume-motion",
             "music-video-data",
             "music-video-timeline",

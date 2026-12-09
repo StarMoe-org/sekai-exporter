@@ -104,6 +104,15 @@ pub fn costume_model(object: &ObjectIndex, _script: Option<&str>, paths: &[Strin
     object.class_id == GAME_OBJECT && paths.iter().any(|path| is_costume_part(path))
 }
 
+/// The roots of the `costume-optional-transform` form: the prefabs of head accessories.
+pub fn costume_optional_transform(
+    object: &ObjectIndex,
+    _script: Option<&str>,
+    paths: &[String],
+) -> bool {
+    object.class_id == GAME_OBJECT && paths.iter().any(|path| is_costume_optional(path))
+}
+
 fn is_costume_part(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     CHARACTER_MODELS.iter().any(|models| {
@@ -111,6 +120,15 @@ fn is_costume_part(path: &str) -> bool {
             COSTUME_PARTS
                 .iter()
                 .any(|(directory, file)| part.starts_with(directory) && part.ends_with(file))
+        })
+    })
+}
+
+fn is_costume_optional(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    CHARACTER_MODELS.iter().any(|models| {
+        path.split_once(models).is_some_and(|(_, part)| {
+            part.starts_with("head_optional/") && part.ends_with("/optional.prefab")
         })
     })
 }

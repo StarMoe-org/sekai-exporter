@@ -1,10 +1,12 @@
-//! The parts, motions, roles and costumes of the 3D costume screen.
+//! The parts, accessory transform overrides, motions, roles and costumes of the 3D costume screen.
 //!
-//! [`CostumeModel`] produces the `costume-model` form and [`CostumeMotion`] the `costume-motion`
-//! form; [`CostumeRoles`] produces the `costume-role` form and [`Costumes`] the `costume` form.
-//! All four are specified in `docs/spec/costume.md`.
+//! [`CostumeModel`] produces the `costume-model` form, [`CostumeOptionalTransform`] produces the
+//! `costume-optional-transform` form and [`CostumeMotion`] the `costume-motion` form;
+//! [`CostumeRoles`] produces the `costume-role` form and [`Costumes`] the `costume` form.
+//! All five are specified in `docs/spec/costume.md`.
 
 mod combination;
+mod optional_transform;
 mod sources;
 mod tables;
 
@@ -18,6 +20,7 @@ use sekai_convert::{
 use crate::roots;
 
 pub use combination::{CostumeRoles, Costumes};
+pub use optional_transform::CostumeOptionalTransform;
 
 /// The scripts of the springs and colliders the costume viewer simulates.
 const SPRING_SCRIPTS: &[&str] = &[

@@ -640,12 +640,19 @@ mod bucket {
             printed
         });
         // The update works in <output>/r, which it empties but for what it keeps once it has
-        // published the version.
+        // published the version. It removes the directories one after the other, so the watch
+        // is stopped only once nothing but the kept files is left.
         let work = scratch.root.join(output).join("r");
         let published = || VIEWS.iter().all(|view| pointer(bucket, view).is_some());
+        let emptied = || {
+            work.is_dir()
+                && names(&work)
+                    .iter()
+                    .all(|name| ["catalog.redb", "indexes.redb", "kept"].contains(&name.as_str()))
+        };
         let started = Instant::now();
         while !(published()
-            && !work.join("inputs").exists()
+            && emptied()
             && scratch.root.join(output).join("r.metrics.jsonl").exists())
         {
             assert!(

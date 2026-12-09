@@ -3,7 +3,7 @@
 //! A download whose connection has all but stopped is dropped and tried again on new
 //! connections ([`Crawl`]).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
@@ -27,22 +27,40 @@ pub(super) enum Failure {
 /// When a download counts as crawling. Through a proxy, an HTTP/2 connection now and then
 /// slows to a few kilobytes a second while a new connection to the same host is fast; the
 /// read timeout does not end it, since bytes still come. While many downloads share the
-/// connections each is slow for its share of them, so a download is judged only when few are
-/// left, as at the end of a batch.
+/// connections each is slow for its share of them, so a download among many is judged against
+/// its share of what all of them brought in its window, and only when few are left, as at the
+/// end of a batch, against `bytes` alone.
 #[derive(Debug, Clone, Copy)]
 struct Crawl {
-    /// Downloads in flight at most, for one to be judged.
+    /// Downloads in flight at most, for one to be judged against `bytes` alone.
     tail: usize,
     window: Duration,
-    /// A judged download that brings less than this in `window` crawls.
+    /// A judged download that brings less than this in `window` crawls, when it is one of at
+    /// most `tail`.
     bytes: u64,
+    /// A download among more than `tail` crawls when it brings less than `bytes` in `window` and
+    /// less than its share, what all downloads brought in the window divided by how many are in
+    /// flight, divided by this.
+    share: u64,
 }
 
 const CRAWL: Crawl = Crawl {
     tail: 8,
     window: Duration::from_secs(10),
     bytes: 512 * 1024,
+    share: 8,
 };
+
+/// The window in which a download is judged.
+struct Window {
+    start: Instant,
+    /// What the download brought in it.
+    brought: u64,
+    /// What all downloads had brought when it started.
+    all: u64,
+    /// Whether at most [`Crawl::tail`] downloads were in flight.
+    tail: bool,
+}
 
 /// A client that speaks HTTP/2 to the hosts that offer it, where the requests that run at the
 /// same time share a connection, and HTTP/1.1 to the others. Requests take its connection pools
@@ -63,6 +81,8 @@ pub(super) struct Http {
     next: Mutex<Instant>,
     /// Downloads in flight.
     downloads: AtomicUsize,
+    /// The bytes that all downloads brought.
+    brought: AtomicU64,
     crawl: Crawl,
 }
 
@@ -89,6 +109,7 @@ impl Http {
                 .map(|rate| Duration::from_secs_f64(1.0 / rate)),
             next: Mutex::new(Instant::now()),
             downloads: AtomicUsize::new(0),
+            brought: AtomicU64::new(0),
             crawl: CRAWL,
         })
     }
@@ -243,8 +264,9 @@ impl Http {
     ) -> Result<u64, Failure> {
         let _download = InFlight::count(&self.downloads);
         let mut total = 0;
-        // The start of the window being judged and what it has brought.
-        let mut window: Option<(Instant, u64)> = None;
+        // The window being judged; a new one starts when the downloads in flight come down to
+        // the tail of a batch or go above it.
+        let mut window: Option<Window> = None;
         while let Some(chunk) = self
             .runtime
             .block_on(response.chunk())
@@ -252,23 +274,36 @@ impl Http {
         {
             sink.write_all(&chunk)
                 .map_err(|e| Failure::Fatal(SourceError::new("sink", e)))?;
-            total += chunk.len() as u64;
-            if self.downloads.load(Ordering::Relaxed) > self.crawl.tail {
-                window = None;
-                continue;
-            }
-            let (start, brought) = window.get_or_insert((Instant::now(), 0));
-            *brought += chunk.len() as u64;
-            let elapsed = start.elapsed();
+            let length = chunk.len() as u64;
+            total += length;
+            let all = self.brought.fetch_add(length, Ordering::Relaxed);
+            let downloads = self.downloads.load(Ordering::Relaxed);
+            let tail = downloads <= self.crawl.tail;
+            let judged = match &mut window {
+                Some(judged) if judged.tail == tail => judged,
+                _ => window.insert(Window {
+                    start: Instant::now(),
+                    brought: 0,
+                    all,
+                    tail,
+                }),
+            };
+            judged.brought += length;
+            let elapsed = judged.start.elapsed();
             if elapsed < self.crawl.window {
                 continue;
             }
-            if *brought < self.crawl.bytes {
+            let share = (all + length - judged.all) / downloads.max(1) as u64;
+            let crawls = judged.brought < self.crawl.bytes
+                && (tail || judged.brought.saturating_mul(self.crawl.share) < share);
+            if crawls {
                 self.renew()?;
-                return Err(Failure::Retry(SourceError::new(
-                    "network",
-                    format!("{url}: {brought} bytes in {:.0} s", elapsed.as_secs_f64()),
-                )));
+                let seconds = elapsed.as_secs_f64();
+                let mut message = format!("{url}: {} bytes in {seconds:.0} s", judged.brought);
+                if !tail {
+                    message.push_str(&format!(", {share} bytes a download of {downloads}"));
+                }
+                return Err(Failure::Retry(SourceError::new("network", message)));
             }
             window = None;
         }
@@ -416,6 +451,7 @@ mod tests {
             tail: 8,
             window: Duration::from_millis(200),
             bytes: 100,
+            share: 8,
         };
         let mut sink = Buffer::default();
         let copied = http
@@ -440,8 +476,10 @@ mod tests {
             tail: 8,
             window: Duration::from_millis(200),
             bytes: 100,
+            share: 8,
         };
-        // Nine others in flight: the batch is not down to its tail.
+        // Nine others in flight that bring nothing more: the batch is not down to its tail, and
+        // the download is as slow as its share.
         let _others: Vec<_> = (0..9).map(|_| InFlight::count(&http.downloads)).collect();
         let mut sink = Buffer::default();
         let response = http.get(&url, &Headers::new()).ok().unwrap();
@@ -451,5 +489,45 @@ mod tests {
             .unwrap();
         assert_eq!(copied, body.len() as u64);
         assert_eq!(connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_crawling_download_among_many_that_bring_much_more_is_tried_again() {
+        let body: &'static [u8] = &[7; 200];
+        let (url, connections) = serve_crawling_once(body);
+        let network = Network {
+            back_off_ms: 1,
+            ..Network::default()
+        };
+        let mut http = Http::new(&network).unwrap();
+        http.crawl = Crawl {
+            tail: 8,
+            window: Duration::from_millis(200),
+            bytes: 100,
+            share: 8,
+        };
+        let http = http;
+        let _others: Vec<_> = (0..9).map(|_| InFlight::count(&http.downloads)).collect();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let mut sink = Buffer::default();
+        std::thread::scope(|scope| {
+            // The nine others bring a kilobyte each every 10 ms, far more than the one that
+            // crawls.
+            scope.spawn(|| {
+                while !done.load(Ordering::SeqCst) {
+                    http.brought.fetch_add(9 * 1024, Ordering::Relaxed);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            let copied = http.attempts(|_| {
+                restart(&mut sink)?;
+                let response = http.get(&url, &Headers::new())?;
+                http.copy(&url, response, &mut sink, Some(body.len() as u64))
+            });
+            done.store(true, Ordering::SeqCst);
+            assert_eq!(copied.unwrap(), body.len() as u64);
+        });
+        assert_eq!(sink.bytes, body);
+        assert_eq!(connections.load(Ordering::SeqCst), 2);
     }
 }

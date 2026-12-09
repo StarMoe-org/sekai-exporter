@@ -28,6 +28,9 @@ const ASSETS: TableDefinition<'_, (&str, &str), AssetValue<'_>> = TableDefinitio
 /// Wall time, CPU time, bytes read, bytes written, estimated and measured peak memory.
 type CostValue = (u64, u64, u64, u64, u64, u64);
 const COSTS: TableDefinition<'_, (&str, &str), CostValue> = TableDefinition::new("costs");
+/// The declared hash and the SHA-256 of the fetched bytes of each bundle, by region and name.
+/// `update --watch` keeps this table across images: a change of what a row means needs a new
+/// layout of the kept files (`LAYOUT` in the watch of the exporter).
 const BUNDLES: TableDefinition<'_, (&str, &str), (&str, &str)> = TableDefinition::new("bundles");
 const VERSIONS: TableDefinition<'_, (&str, &str), &str> = TableDefinition::new("versions");
 const POINTERS: TableDefinition<'_, &str, &str> = TableDefinition::new("pointers");
@@ -38,7 +41,7 @@ const UNITS: TableDefinition<'_, &[u8; 32], &[u8]> = TableDefinition::new("units
 /// The size of each object the bucket of the catalog holds, by object name.
 const OBJECTS: TableDefinition<'_, &str, u64> = TableDefinition::new("objects");
 /// What the serialized files of each bundle are and which external files they name, by the
-/// SHA-256 of the bundle's bytes.
+/// SHA-256 of the bundle's bytes. Kept across images as [`BUNDLES`] is, with the same rule.
 const BUNDLE_FILES: TableDefinition<'_, &[u8; 32], &[u8]> = TableDefinition::new("bundle_files");
 
 /// How many outputs [`CatalogDerivations`] holds before it writes them.

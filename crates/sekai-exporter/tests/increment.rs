@@ -45,20 +45,10 @@ fn fixture(compression: &str, name: &str) -> Vec<u8> {
     std::fs::read(fixtures.join(compression).join(name)).unwrap()
 }
 
-/// The uncompressed data fixture with its file and the file it refers to renamed, so that it
-/// depends on no other bundle of the versions.
-fn lone() -> Vec<u8> {
-    let mut bytes = fixture("uncompressed", "fixture_data");
-    let renames = [
-        (
-            "2e6074037da702b660ee3dbd01c9ea62",
-            "00000000000000000000000000000001",
-        ),
-        (
-            "9076adc37246e4c243c45fbc50ed10e1",
-            "00000000000000000000000000000002",
-        ),
-    ];
+/// The uncompressed fixture `name` with each name of `renames` replaced by the one it is paired
+/// with.
+fn renamed(name: &str, renames: [(&str, &str); 2]) -> Vec<u8> {
+    let mut bytes = fixture("uncompressed", name);
     for (from, to) in renames {
         let (from, to) = (from.as_bytes(), to.as_bytes());
         while let Some(at) = bytes.windows(from.len()).position(|window| window == from) {
@@ -66,6 +56,42 @@ fn lone() -> Vec<u8> {
         }
     }
     bytes
+}
+
+/// The uncompressed data fixture with its file and the file it refers to renamed, so that it
+/// depends on no other bundle of the versions.
+fn lone() -> Vec<u8> {
+    renamed(
+        "fixture_data",
+        [
+            (
+                "2e6074037da702b660ee3dbd01c9ea62",
+                "00000000000000000000000000000001",
+            ),
+            (
+                "9076adc37246e4c243c45fbc50ed10e1",
+                "00000000000000000000000000000002",
+            ),
+        ],
+    )
+}
+
+/// The uncompressed scene fixture with its file and the file it refers to renamed, so that it
+/// depends on no other bundle of the versions. It has no roots.
+fn alone() -> Vec<u8> {
+    renamed(
+        "fixture_scene",
+        [
+            (
+                "9076adc37246e4c243c45fbc50ed10e1",
+                "00000000000000000000000000000003",
+            ),
+            (
+                "2e6074037da702b660ee3dbd01c9ea62",
+                "00000000000000000000000000000004",
+            ),
+        ],
+    )
 }
 
 /// The bundles of each version, by the value of the version document.
@@ -85,11 +111,15 @@ fn versions() -> BTreeMap<String, Vec<Bundle>> {
     // Version 4 drops the lone bundle, which removes its files from both views.
     let mut without_lone = version(11, "c/scene");
     without_lone.retain(|bundle| bundle.name != "e/lone");
+    // Version 5 adds a bundle without roots that depends on no other.
+    let mut with_alone = version(11, "b/scene");
+    with_alone.push(bundle("f/alone", 51, alone()));
     BTreeMap::from([
         ("1".to_owned(), version(11, "b/scene")),
         ("2".to_owned(), version(11, "c/scene")),
         ("3".to_owned(), version(12, "c/scene")),
         ("4".to_owned(), without_lone),
+        ("5".to_owned(), with_alone),
     ])
 }
 
@@ -593,28 +623,37 @@ mod bucket {
         assert_eq!(requests.len(), 3, "{requests:?}");
     }
 
-    #[test]
-    fn a_watching_update_with_a_bucket_publishes_what_an_update_does_and_leaves_no_downloads() {
-        let scratch = Scratch::new("watch-bucket");
-        let bucket = Server::start();
+    /// Runs `update r --watch 1s` of the output directory `output` and `bucket` until the
+    /// pointers of both views are in the bucket and the work directory holds no downloads, and
+    /// returns what it printed.
+    fn watched(scratch: &Scratch, output: &str, bucket: &Server) -> String {
         let mut watching = scratch
-            .command(
-                &["update", "r"],
-                "watching",
-                Some(&bucket),
-                &["--watch", "1s"],
-            )
-            .stdout(Stdio::null())
+            .command(&["update", "r"], output, Some(bucket), &["--watch", "1s"])
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        // The update works in watching/r, which it removes once it has published the version.
-        let work = scratch.root.join("watching/r");
-        let published = || VIEWS.iter().all(|view| pointer(&bucket, view).is_some());
+        let mut stdout = watching.stdout.take().unwrap();
+        let printed = std::thread::spawn(move || {
+            let mut printed = String::new();
+            std::io::Read::read_to_string(&mut stdout, &mut printed).unwrap();
+            printed
+        });
+        // The update works in <output>/r, which it empties but for what it keeps once it has
+        // published the version. It removes the directories one after the other, so the watch
+        // is stopped only once nothing but the kept files is left.
+        let work = scratch.root.join(output).join("r");
+        let published = || VIEWS.iter().all(|view| pointer(bucket, view).is_some());
+        let emptied = || {
+            work.is_dir()
+                && names(&work)
+                    .iter()
+                    .all(|name| ["catalog.redb", "indexes.redb", "kept"].contains(&name.as_str()))
+        };
         let started = Instant::now();
         while !(published()
-            && !work.exists()
-            && scratch.root.join("watching/r.metrics.jsonl").exists())
+            && emptied()
+            && scratch.root.join(output).join("r.metrics.jsonl").exists())
         {
             assert!(
                 started.elapsed() < Duration::from_secs(120),
@@ -625,11 +664,102 @@ mod bucket {
         }
         watching.kill().unwrap();
         watching.wait().unwrap();
+        printed.join().unwrap()
+    }
+
+    /// The names in the directory `directory`, sorted.
+    fn names(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_watching_update_with_a_bucket_publishes_what_an_update_does_and_leaves_no_downloads() {
+        let scratch = Scratch::new("watch-bucket");
+        let bucket = Server::start();
+        watched(&scratch, "watching", &bucket);
+        // Of its work directory, the update keeps only the catalog and the indexes.
+        let work = scratch.root.join("watching/r");
+        assert_eq!(names(&work), ["catalog.redb", "indexes.redb", "kept"]);
 
         let fresh = Server::start();
         scratch.update("fresh", Some(&fresh));
         for view in VIEWS {
             assert_eq!(files_of(&bucket, view), files_of(&fresh, view), "{view}");
+        }
+    }
+
+    /// Makes the records of `bucket` say that their runs did not look for roots of `form`, as
+    /// the records of an exporter without the form say, and removes the pointers of the views, so
+    /// that the next update evaluates the version again and publishes its views anew.
+    fn as_before(bucket: &Server, form: &str) {
+        let mut entries = Vec::new();
+        for name in held(bucket, PACKS) {
+            for entry in Pack::read(&name, &bucket.object(&name).unwrap()).unwrap() {
+                let Subject::Unit(key) = entry.subject else {
+                    entries.push(entry);
+                    continue;
+                };
+                let mut record: serde_json::Value = serde_json::from_str(entry.json()).unwrap();
+                let scanned = record["scanned"].as_array_mut().unwrap();
+                scanned.retain(|scanned| scanned != form);
+                let file = format!("records/units/{key}.json");
+                let bytes = record.to_string().into_bytes();
+                entries.push(Entry::of_file(&file, &bytes).unwrap());
+            }
+            bucket.remove(&name);
+        }
+        for pack in Pack::of(entries).unwrap() {
+            bucket.insert(&format!("{STATE}{}", pack.name), pack.bytes);
+        }
+        for view in VIEWS {
+            bucket.remove(&format!("{POINTERS}r/{view}/current.json"));
+        }
+    }
+
+    #[test]
+    fn a_watching_update_keeps_the_indexes_so_that_a_new_form_fetches_only_the_bundles_of_its_roots()
+     {
+        // Of the four units, those of a/data and e/lone have textures. The window of a/data holds
+        // b/scene, and f/alone has no roots and depends on no other bundle.
+        let scratch = Scratch::new("watch-kept");
+        scratch.cdn.serve_version("5");
+        let bucket = Server::start();
+        let first = watched(&scratch, "watching", &bucket);
+        assert!(first.contains("units 4 reused 0"), "{first}");
+        let work = scratch.root.join("watching/r");
+        assert_eq!(names(&work), ["catalog.redb", "indexes.redb", "kept"]);
+
+        // A build that adds the texture form finds from the indexes that only the units of
+        // a/data and e/lone have its roots, and fetches only their windows.
+        as_before(&bucket, "texture");
+        let second = watched(&scratch, "watching", &bucket);
+        assert!(second.contains("units 4 reused 1"), "{second}");
+        assert!(second.contains("bundles 3 fetched 3 "), "{second}");
+        assert_eq!(names(&work), ["catalog.redb", "indexes.redb", "kept"]);
+
+        // Without them, every unit is evaluated again.
+        let forgetting = Server::start();
+        watched(&scratch, "forgetting", &forgetting);
+        let work = scratch.root.join("forgetting/r");
+        for kept in ["catalog.redb", "indexes.redb"] {
+            std::fs::remove_file(work.join(kept)).unwrap();
+        }
+        as_before(&forgetting, "texture");
+        let again = watched(&scratch, "forgetting", &forgetting);
+        assert!(again.contains("units 4 reused 0"), "{again}");
+        assert!(again.contains("bundles 4 fetched 4 "), "{again}");
+
+        for view in VIEWS {
+            assert_eq!(
+                files_of(&bucket, view),
+                files_of(&forgetting, view),
+                "{view}"
+            );
         }
     }
 

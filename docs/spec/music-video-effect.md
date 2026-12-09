@@ -2,7 +2,7 @@
 
 [中文](music-video-effect.zh-CN.md)
 
-The effects of the game's 3D music videos: particles, beams, flashes and the other objects a video shows for a moment, by the timeline of its `effect` part. Converter: `music-video-effect` in `sekai-moesekai` (feature `music-video`).
+The effects of the game's 3D music videos: particles, beams, flashes and the other objects a video shows for a moment, by the timeline of its `effect` part. Converter: `music-video-effect` in `sekai-moesekai` (feature `music-video`). Form version: 2.
 
 ## 1. Runtime
 
@@ -18,7 +18,7 @@ A track of effects is a `LiveEffectTrack`. The game binds it by its name, as the
 
 The state of an effect at a time `t` into its clip is therefore that of its particle systems simulated for `t` seconds from their start with the seed 0, and of its clip at `t`. The other tracks of the timeline are group tracks, marker tracks, animation tracks, which the game binds to the node `Effect` and which move nothing there, since that node has no `Animator`, and tracks of game scripts, such as the water surface of a stage (`Sekai.Core.Live.WaterSurfaceTrack`) and the colour of the performers' reflections (`Sekai.Core.Live.CharacterReflectionColorBlendTrack`).
 
-The player does the same with the assets of this form: it binds the tracks as the game does, places the scenes of the model file under their nodes, simulates and draws the particle systems of the component documents with the materials and meshes they name, draws the other renderers with the shader each of their materials names (a [shader program](shader-program.md)), and samples the clips. A material names a shader of the [shader programs](shader-program.md), or one that no program carries (§2), which the player replaces with one of its own.
+The player does the same with the assets of this form: it binds the tracks as the game does, places the scenes of the model file under their nodes, simulates and draws the particle systems of the component documents with the materials and meshes they name, draws the other renderers with the shader each of their materials names (a [shader program](shader-program.md)), and samples the clips. A material names a shader of the [shader programs](shader-program.md); or a shader that only the effects carry, whose shader-program document is then a member of the asset (§2); or one that no program carries, such as a shader of the engine, which the player replaces with one of its own.
 
 The form gives the effects of a video as the game stores them. It does not simulate particles, resolve which object a track binds to, or play the timeline.
 
@@ -30,11 +30,12 @@ The form gives the effects of a video as the game stores them. It does not simul
 | `model` | The hierarchies of game objects the effects place or name, each a scene of one [model file](model.md). Absent when there are none |
 | `components/<k>` | The components of scene `k` that the player runs or reads, as a [component document](component-documents.md) of version 2. Absent for a scene that has none of them |
 | `texture/<n>` | The `n`th image of the model file, counted from 0, in the form of the `image` member of the [texture form](texture.md) |
+| `shader/<n>` | The `n`th shader that only the effects carry, counted from 0, as the `shader` member of the [`shader-program`](shader-program.md) form: a JSON document, extension `json` (below) |
 | `clip/<n>` | The animation clip that is object `n` of the document, as a [clip binary](clip-binaries.md), extension `bin` |
 | `image/<n>` | The image of the texture that is object `n` of the document, in the form of the `image` member of the texture form |
 | `bytes/<sha256>` | A byte payload larger than 4096 bytes that the document or a component document names, extension `bin`, as in the [`scenario-prefab`](scenario-prefab.md#2-contents) form |
 
-The `timeline` member comes first, then `model`, then the component documents in the order of their scenes, then the images of the model file in order of `n`, then the clips and images of the document in object order, then the payloads in the order the documents first name them, the timeline first.
+The `timeline` member comes first, then `model`, then the component documents in the order of their scenes, then the images of the model file in order of `n`, then the shaders in order of `n`, then the clips and images of the document in object order, then the payloads in the order the documents first name them, the timeline first.
 
 ### The document
 
@@ -79,7 +80,13 @@ The file is written with the choices of a [stage](music-video-stage.md#2-content
 - that a material whose shader is an object of the engine's own resources names that object in `engineShader`;
 - to hold the meshes and materials the listed components refer to, which no renderer of the file draws: the meshes of particles, drawn as such or emitted from, and the materials of particle renderers, trails, sprite masks and sprites. A component document refers to them by their place in the file.
 
-The materials keep the shaders they name. Some shaders are in the bundle of the effects itself rather than in a bundle of shaders, such as `Universal Render Pipeline/Particles/Unlit` and `Particles/Standard Unlit`, and some are the engine's own, such as that of `Sprites-Mask`: no [shader program](shader-program.md) carries them, and a player replaces them.
+The materials keep the shaders they name. Some shaders are the engine's own, such as that of `Sprites-Mask`: no bundle holds them, and a player replaces them. Others are carried by the bundle of the effects itself, or by another bundle that does not list them in its container, rather than by a bundle of shaders, such as `Universal Render Pipeline/Particles/Unlit`, `Mobile/Particles/Multiply` and `Particles/Standard Unlit`: the [`shader-program`](shader-program.md) form takes only the shaders a container lists, so the asset carries these itself. Each such shader that a material of the model file uses is the member `shader/<n>`, the document the `shader-program` form gives for it, and each material of it has this key in its `extras.unity`, beside those of every model file:
+
+| Key | Value |
+|---|---|
+| `shaderProgram` | `n`, the member `shader/<n>` that holds the document of the material's shader. Absent for a material whose shader is the engine's own, is listed by a container, or has no document (below) |
+
+The shaders are numbered from 0 in the order of the materials of the model file (`materials`): a shader takes the next number when the first material of it is written, and a later material of it names the same member. A shader for which the `shader-program` form gives an error, such as `unsupported` (its §3) or `malformed`, has no member, and its materials have no `shaderProgram`; the asset is produced all the same, as in version 1, which read only the shader's name. A shader whose build holds no programs for OpenGL ES at all, such as one built for Metal alone, is held: its passes have empty `programs`, as in the `shader-program` form. A shader of the effects of the game whose only pass draws no colour, such as `Universal Render Pipeline/Lit` with its pass `DepthOnly` alone, is written as any other: the document says what the pass is, and a player that draws the passes the game's renderer draws draws nothing with it.
 
 Each node has these keys in its `extras`, beside those of every model file:
 
@@ -128,7 +135,7 @@ A component that stores no switch, such as a particle system, is enabled. The do
 
 **Walk:** as in the `music-video-timeline` form, starting at the timeline, except that a game object, or a component of one, is not read: it is written as §2 says, and the walk does not follow its references. The hierarchy of a game object of the bundle of the timeline becomes a scene. Then, for each scene in order, the animators and the listed components of its game objects name what the walk goes on with (§2): a game object of the same bundle adds its hierarchy as a scene, a mesh or a material joins the model file, and any other object joins the walk.
 
-**Fields read:** all stored fields of every object the walk reaches, except those of shaders and scripts beyond their names, among them the bindings of the animation clips; the hierarchies, renderers, meshes, materials and textures of the scenes, as model files read them; the stored fields of the listed components; and the controller of every `Animator` of the scenes.
+**Fields read:** all stored fields of every object the walk reaches, except those of shaders and scripts beyond their names, among them the bindings of the animation clips; of each shader that a material of the model file uses and that only the effects carry, the fields the [`shader-program`](shader-program.md#3-sources) form reads, and whether the container of its bundle lists it; the hierarchies, renderers, meshes, materials and textures of the scenes, as model files read them; the stored fields of the listed components; and the controller of every `Animator` of the scenes.
 
 **Outcomes other than an asset:**
 
@@ -143,10 +150,11 @@ A component that stores no switch, such as a particle system, is enabled. The do
 | A controller does not hold what its layer or state names, such as its default state | Error `malformed` |
 | An animation clip is one that clip binaries do not hold, or is malformed; a texture cannot be decoded | That error, as in the `music-video-timeline` form |
 | The model file or a component document cannot be written | The error its page gives |
+| A material names an object that is not a shader | `malformed` |
 
 ## 4. Container
 
-The document is written as the `music-video-timeline` document is: UTF-8 JSON without insignificant whitespace, its keys in the order of that document, a reference to a scene with its keys in the order of the table of §2. The model file, the component documents, the images and the clips are written as their pages describe, with the keys of the nodes written as the [stage form](music-video-stage.md#4-container) writes them. The walk visits the objects and the scenes in a fixed order, so the same timeline always gives the same bytes. There are no encoding parameters.
+The document is written as the `music-video-timeline` document is: UTF-8 JSON without insignificant whitespace, its keys in the order of that document, a reference to a scene with its keys in the order of the table of §2. The model file, the component documents, the shader documents, the images and the clips are written as their pages describe, the key `shaderProgram` after the keys every model file writes in a material's `extras.unity`, with the keys of the nodes written as the [stage form](music-video-stage.md#4-container) writes them. The walk visits the objects and the scenes in a fixed order, so the same timeline always gives the same bytes. There are no encoding parameters.
 
 ## 5. Correctness
 
@@ -161,9 +169,12 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video_effect.rs`) and `cra
 - the keys of the nodes, among them the culling mode of an animator other than 0, and that an animator plays the default state of its layer, not the state the first transition of its entry leads to;
 - that a controller without a layer plays nothing, and that controllers with parameters, behaviours, several layers or a blend tree give `unsupported`;
 - that a material keeps a shader its bundle embeds and names a shader of the engine in `engineShader`, and that the meshes and materials of particles are in the model file without a node;
+- that a shader only the effects carry is the member `shader/<n>`, with the bytes the `shader-program` form gives for it, and that its material names it in `shaderProgram`; that a shader a container lists is named only; that a shader of a bundle whose container does not list it is a member; that a shader the `shader-program` form gives `unsupported` or `malformed` for has no member and no key, and the asset is produced; that a shader built for Metal alone is a member whose pass has empty `programs`; that a material whose shader is not a shader fails as `malformed`; that the shaders are numbered in the order of the materials, each once, and that a shader without a member takes no number;
 - each reference of a component document of version 2, and that a component that refers to a game object of another bundle gives `unsupported`;
 - that a module that is off is left out of the document unless a clip of the document binds a curve to its switch, while a module that is on and the fields that are not modules are written, and that the model file does not change;
 - that the same timeline gives the same bytes.
+
+On real bundles, the effects of every video of a version with the bundles they depend on are converted, and every material of their model files names a shader that the `shader-program` form takes, a member `shader/<n>` of the same asset, or a shader of the engine. In the version of Japan of December 2026 the members are `Universal Render Pipeline/Particles/Unlit`, `Universal Render Pipeline/Lit`, `Standard`, `Particles/Standard Unlit`, `Sekai/RankLive/UI/AlphaClip`, `Mobile/Particles/Multiply` and `Unlit/Transparent Cutout`, each with programs for OpenGL ES 3, and the same shader in two bundles gives the same document.
 
 On real bundles, the form is run on the effects of every video of a version together with the bundles they depend on, and every asset that is not produced is explained. The model files pass the Khronos glTF Validator without errors. The components of every prefab are counted by class and script, and the references that leave a prefab by class and bundle, from the object documents of the same bundles, to check the lists of section 2; the controllers of every animator are reduced by an independent script, to check that each reduces.
 
@@ -174,5 +185,6 @@ That the native build and the WebAssembly build give the same bytes is checked o
 | Version | Change |
 |---|---|
 | 1 | First version, for version 2 of [model files](model.md) and version 2 of [component documents](component-documents.md) |
+| 2 | The shaders that only the effects carry are members `shader/<n>`, shader-program documents of version 1, and their materials name them in `shaderProgram`. The document of the timeline is still of version 1 |
 
 A change to any of the above, or to a format the form uses, changes the version.

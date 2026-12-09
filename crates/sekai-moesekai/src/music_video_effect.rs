@@ -3,16 +3,19 @@
 //! [`MusicVideoEffect`] produces the `music-video-effect` form, specified in
 //! `docs/spec/music-video-effect.md`: the timeline of the effects of a video, the prefabs its
 //! clips place as the scenes of one model file, and the particle systems and scripts of those
-//! prefabs as component documents.
+//! prefabs as component documents, with the shaders its materials use that only the effects
+//! carry as shader-program documents.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 
 use sekai_convert::clip_binary::{HELD_FIELDS as CLIP_FIELDS, clip_binary};
 use sekai_convert::image::Texture;
 use sekai_convert::model::{
-    ModelConfig, NodeKeys, Outside, Prefab, Unattached, model_scenes_with, outside_references,
-    scene_component_documents,
+    MaterialKeys, ModelConfig, NodeKeys, Outside, Prefab, Unattached, model_scenes_with,
+    outside_references, scene_component_documents,
 };
+use sekai_convert::shader;
 use sekai_convert::{
     Asset, Context, ConvertError, Converter, Cost, CostClass, Encoders, Member, Object, ObjectId,
     ObjectIndex, Value,
@@ -31,6 +34,7 @@ const TRANSFORM: i32 = 4;
 const MATERIAL: i32 = 21;
 const TEXTURE_2D: i32 = 28;
 const MESH: i32 = 43;
+const SHADER: i32 = 48;
 const MESH_COLLIDER: i32 = 64;
 const BOX_COLLIDER: i32 = 65;
 const ANIMATION_CLIP: i32 = 74;
@@ -91,7 +95,7 @@ impl Converter for MusicVideoEffect {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn encoders(&self) -> Encoders {
@@ -186,9 +190,10 @@ fn convert(root: ObjectId, cx: &dyn Context) -> Result<Asset, ConvertError> {
             scenes: &prefabs,
             clips,
         };
+        let shaders = EmbeddedShaders::default();
         let config = ModelConfig {
             node_keys: Some(&nodes),
-            material_keys: None,
+            material_keys: Some(&shaders),
             skip_empty_meshes: true,
             engine_mesh_materials: true,
             custom_attributes: true,
@@ -228,6 +233,7 @@ fn convert(root: ObjectId, cx: &dyn Context) -> Result<Asset, ConvertError> {
             }
         }
         images = model.images;
+        images.extend(shaders.into_members());
     }
     members.extend(images);
     members.extend(media);
@@ -611,6 +617,91 @@ impl NodeKeys for EffectNodes<'_> {
         renderer_keys(node, prefab, cx, &mut keys)?;
         Ok(keys)
     }
+}
+
+/// The shaders that the materials of the model file use and that only the effects carry: those
+/// that are neither the engine's own nor listed by the container of their bundle, which the
+/// `shader-program` form takes. Each is the shader-program document `shader/<n>`, numbered from 0
+/// in the order the model file first writes a material of it, and the material names it in the
+/// key `shaderProgram`. A shader that form does not hold has no member.
+#[derive(Default)]
+struct EmbeddedShaders {
+    state: Mutex<Embedded>,
+}
+
+#[derive(Default)]
+struct Embedded {
+    /// The member of each shader met, or `None` when it has none.
+    by_shader: HashMap<ObjectId, Option<usize>>,
+    members: Vec<Member>,
+}
+
+impl EmbeddedShaders {
+    /// The members `shader/<n>`, in order of `n`.
+    fn into_members(self) -> Vec<Member> {
+        self.state
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .members
+    }
+}
+
+impl MaterialKeys for EmbeddedShaders {
+    fn keys(
+        &self,
+        material: ObjectId,
+        cx: &dyn Context,
+    ) -> Result<BTreeMap<String, Json>, ConvertError> {
+        let object = cx.object(material)?;
+        let stored = reference(&object.fields, "m_Shader")?;
+        if cx.engine_object(material, stored)?.is_some() {
+            return Ok(BTreeMap::new());
+        }
+        let Some(shader) = cx.resolve(material, stored)? else {
+            return Ok(BTreeMap::new());
+        };
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = match state.by_shader.get(&shader) {
+            Some(&known) => known,
+            None => {
+                let n = match embedded_document(shader, cx)? {
+                    Some(bytes) => {
+                        let n = state.members.len();
+                        state
+                            .members
+                            .push(file(&format!("shader/{n}"), "json", bytes));
+                        Some(n)
+                    }
+                    None => None,
+                };
+                state.by_shader.insert(shader, n);
+                n
+            }
+        };
+        Ok(
+            n.map(|n| BTreeMap::from([("shaderProgram".to_owned(), json!(n))]))
+                .unwrap_or_default(),
+        )
+    }
+}
+
+/// The shader-program document of the shader `shader`, or `None` when the container of its
+/// bundle lists it, so that the `shader-program` form takes it, or when that form gives an error
+/// for it (`unsupported`, `malformed` or any other): a shader that cannot be written costs its
+/// materials the key `shaderProgram` and the asset nothing else, as in version 1, which read only
+/// its name.
+fn embedded_document(shader: ObjectId, cx: &dyn Context) -> Result<Option<Vec<u8>>, ConvertError> {
+    if cx.container(shader)?.iter().any(|(_, id)| *id == shader) {
+        return Ok(None);
+    }
+    let object = cx.object(shader)?;
+    if object.class_id != SHADER {
+        return Err(malformed(format!(
+            "a material's shader is a {}",
+            object.class
+        )));
+    }
+    Ok(shader::document(&object.fields).ok())
 }
 
 /// What object `n` of the document has beside its fields: the image of a texture or the binary

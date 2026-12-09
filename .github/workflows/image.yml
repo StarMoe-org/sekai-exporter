@@ -13,19 +13,24 @@ on:
     inputs:
       tag:
         description: "Release tag to build the images of, such as v0.1.0"
-        required: true
+        required: false
+      ref:
+        description: "Branch, tag or commit to build test images of, tagged only <sha12> and full-<sha12>"
+        required: false
 
 permissions:
   contents: read
   packages: write
 
 concurrency:
-  group: image-${{ inputs.tag || github.ref }}
+  group: image-${{ inputs.tag || inputs.ref || github.ref }}
   cancel-in-progress: true
 
 env:
-  # The release tag a manual run builds; otherwise the ref that triggered the run.
-  REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  # The release tag or the ref a manual run builds; otherwise the ref that triggered the run.
+  REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || inputs.ref || github.ref }}
+  # A manual run of a ref names its images only by their commit.
+  COMMIT_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.ref != '' && inputs.tag == '' }}
   PUSH: ${{ github.event_name != 'pull_request' }}
 
 jobs:
@@ -38,6 +43,10 @@ jobs:
         platform: [amd64, arm64]
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     steps:
+      - if: github.event_name == 'workflow_dispatch' && (inputs.tag == '') == (inputs.ref == '')
+        run: |
+          echo "::error::give either tag or ref"
+          exit 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.REF }}
@@ -106,7 +115,9 @@ jobs:
           esac
           sha=$(git rev-parse HEAD)
           tags="$image:$prefix${sha::12}"
-          if [[ "$REF" == refs/tags/v* ]]; then
+          if [[ "$COMMIT_ONLY" == true ]]; then
+            : # A test image: no moving or version tag.
+          elif [[ "$REF" == refs/tags/v* ]]; then
             version="${REF#refs/tags/v}"
             declared=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
             if [[ "$version" != "$declared" ]]; then

@@ -686,8 +686,10 @@ impl MaterialKeys for EmbeddedShaders {
 }
 
 /// The shader-program document of the shader `shader`, or `None` when the container of its
-/// bundle lists it, so that the `shader-program` form takes it, or when that form does not hold
-/// it (`unsupported`).
+/// bundle lists it, so that the `shader-program` form takes it, or when that form gives an error
+/// for it (`unsupported`, `malformed` or any other): a shader that cannot be written costs its
+/// materials the key `shaderProgram` and the asset nothing else, as in version 1, which read only
+/// its name.
 fn embedded_document(shader: ObjectId, cx: &dyn Context) -> Result<Option<Vec<u8>>, ConvertError> {
     if cx.container(shader)?.iter().any(|(_, id)| *id == shader) {
         return Ok(None);
@@ -699,11 +701,7 @@ fn embedded_document(shader: ObjectId, cx: &dyn Context) -> Result<Option<Vec<u8
             object.class
         )));
     }
-    match shader::document(&object.fields) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.code == "unsupported" => Ok(None),
-        Err(error) => Err(error),
-    }
+    Ok(shader::document(&object.fields).ok())
 }
 
 /// What object `n` of the document has beside its fields: the image of a texture or the binary

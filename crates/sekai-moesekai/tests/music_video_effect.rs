@@ -782,6 +782,133 @@ fn effects() -> Bundles {
 
 /// A shader named `name` without subshaders, which the `shader-program` form holds.
 fn shader(id: ObjectId, name: &str) -> Object {
+    shader_with(id, name, Value::Bytes(Vec::new()), &[9], Vec::new())
+}
+
+/// A shader named `name` whose build has the platforms `platforms` and whose one pass lists
+/// player programs of the types `kinds`.
+fn shader_of_programs(id: ObjectId, name: &str, platforms: &[u64], kinds: &[i64]) -> Object {
+    let programs = kinds
+        .iter()
+        .map(|&kind| {
+            s(vec![
+                ("m_BlobIndex", u(0)),
+                ("m_KeywordIndices", list(Vec::new())),
+                ("m_ShaderRequirements", i(33)),
+                ("m_GpuProgramType", i(kind)),
+            ])
+        })
+        .collect();
+    let pass = s(vec![
+        ("m_Type", i(0)),
+        ("m_State", pass_state("ForwardLit")),
+        (
+            "progVertex",
+            s(vec![
+                ("m_SubPrograms", list(Vec::new())),
+                ("m_PlayerSubPrograms", list(vec![list(programs)])),
+            ]),
+        ),
+        ("m_UseName", text("")),
+        ("m_Name", text("")),
+        ("m_TextureName", text("")),
+        ("m_Tags", s(Vec::new())),
+    ]);
+    let sub_shader = s(vec![
+        ("m_LOD", i(0)),
+        ("m_Tags", s(Vec::new())),
+        ("m_Passes", list(vec![pass])),
+    ]);
+    shader_with(
+        id,
+        name,
+        Value::Bytes(Vec::new()),
+        platforms,
+        vec![sub_shader],
+    )
+}
+
+/// The state of a pass named `name` that draws opaque, without tags.
+fn pass_state(name: &str) -> Value {
+    // A state value that names no property.
+    let value = |v: f32| s(vec![("val", f(v)), ("name", text("<noninit>"))]);
+    let opaque = || {
+        let names = [
+            "srcBlend",
+            "destBlend",
+            "srcBlendAlpha",
+            "destBlendAlpha",
+            "blendOp",
+            "blendOpAlpha",
+            "colMask",
+        ];
+        let values = [1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 15.0];
+        s(names
+            .into_iter()
+            .zip(values)
+            .map(|(n, v)| (n, value(v)))
+            .collect())
+    };
+    let faces = |comp: f32, pass: f32| {
+        s(vec![
+            ("pass", value(pass)),
+            ("fail", value(0.0)),
+            ("zFail", value(0.0)),
+            ("comp", value(comp)),
+        ])
+    };
+    let mut fields = vec![("m_Name", text(name))];
+    for target in [
+        "rtBlend0", "rtBlend1", "rtBlend2", "rtBlend3", "rtBlend4", "rtBlend5", "rtBlend6",
+        "rtBlend7",
+    ] {
+        fields.push((target, opaque()));
+    }
+    fields.extend([
+        ("rtSeparateBlend", Value::Bool(false)),
+        ("zClip", value(1.0)),
+        ("zTest", value(4.0)),
+        ("zWrite", value(1.0)),
+        ("culling", value(2.0)),
+        ("conservative", value(0.0)),
+        ("offsetFactor", value(0.0)),
+        ("offsetUnits", value(0.0)),
+        ("alphaToMask", value(0.0)),
+        ("stencilOp", faces(8.0, 2.0)),
+        ("stencilOpFront", faces(8.0, 0.0)),
+        ("stencilOpBack", faces(8.0, 0.0)),
+        ("stencilReadMask", value(255.0)),
+        ("stencilWriteMask", value(255.0)),
+        ("stencilRef", value(0.0)),
+        ("fogStart", value(0.0)),
+        ("m_Tags", s(Vec::new())),
+        ("m_LOD", i(0)),
+        ("lighting", Value::Bool(false)),
+    ]);
+    s(fields)
+}
+
+/// A shader named `name` with a program for OpenGL ES (type 4) in a build without OpenGL ES 3
+/// (platform 14 alone), which the `shader-program` form does not hold (`unsupported`).
+fn gles_program_without_gles3(id: ObjectId, name: &str) -> Object {
+    shader_of_programs(id, name, &[14], &[4])
+}
+
+/// A shader named `name` built for Metal alone: platform 14, and one program of a Metal type
+/// (23), which the `shader-program` form holds with empty `programs`.
+fn metal_only_shader(id: ObjectId, name: &str) -> Object {
+    shader_of_programs(id, name, &[14], &[23])
+}
+
+/// A shader named `name` with the keyword flags `flags`, the subshaders `sub_shaders` and a build
+/// of the platforms `platforms`, without keywords or properties.
+fn shader_with(
+    id: ObjectId,
+    name: &str,
+    flags: Value,
+    platforms: &[u64],
+    sub_shaders: Vec<Value>,
+) -> Object {
     object(
         id,
         48,
@@ -795,51 +922,13 @@ fn shader(id: ObjectId, name: &str) -> Object {
                     ("m_FallbackName", text("")),
                     ("m_PropInfo", s(vec![("m_Props", list(Vec::new()))])),
                     ("m_KeywordNames", list(Vec::new())),
-                    ("m_KeywordFlags", Value::Bytes(Vec::new())),
-                    ("m_SubShaders", list(Vec::new())),
+                    ("m_KeywordFlags", flags),
+                    ("m_SubShaders", list(sub_shaders)),
                 ]),
             ),
-            ("platforms", list(vec![u(9)])),
+            ("platforms", list(platforms.iter().map(|&p| u(p)).collect())),
         ]),
     )
-}
-
-/// A shader named `name` whose pass has a program for OpenGL ES while its build holds programs
-/// for Metal alone (platform 14), which the `shader-program` form does not hold.
-fn metal_shader(id: ObjectId, name: &str) -> Object {
-    let mut shader = shader(id, name);
-    let program = s(vec![
-        ("m_BlobIndex", u(0)),
-        ("m_KeywordIndices", list(Vec::new())),
-        ("m_ShaderRequirements", i(33)),
-        ("m_GpuProgramType", i(4)),
-    ]);
-    let pass = s(vec![
-        ("m_Type", i(0)),
-        ("m_Name", text("")),
-        ("m_State", s(vec![("m_Name", text("ForwardLit"))])),
-        (
-            "progVertex",
-            s(vec![
-                ("m_SubPrograms", list(Vec::new())),
-                ("m_PlayerSubPrograms", list(vec![list(vec![program])])),
-            ]),
-        ),
-    ]);
-    let sub_shader = s(vec![
-        ("m_LOD", i(0)),
-        ("m_Tags", s(Vec::new())),
-        ("m_Passes", list(vec![pass])),
-    ]);
-    let Value::Struct(fields) = &mut shader.fields else {
-        unreachable!()
-    };
-    fields[1].1 = list(vec![u(14)]);
-    let Value::Struct(form) = &mut fields[0].1 else {
-        unreachable!()
-    };
-    form[5].1 = list(vec![sub_shader]);
-    shader
 }
 
 fn convert(bundles: &Bundles) -> Result<Asset, ConvertError> {
@@ -1312,8 +1401,7 @@ fn a_shader_a_container_lists_is_named_only() {
 #[test]
 fn a_shader_the_shader_program_form_does_not_hold_has_no_member() {
     let mut bundles = effects();
-    let at = bundles.0.iter().position(|o| o.id == id(42)).unwrap();
-    bundles.0[at] = metal_shader(id(42), EMBEDDED);
+    replace_shader(&mut bundles, gles_program_without_gles3(id(42), EMBEDDED));
     let error = ShaderProgram.convert(id(42), &bundles).unwrap_err();
     assert_eq!(error.code, "unsupported");
     assert!(
@@ -1333,7 +1421,7 @@ fn shader_programs_are_numbered_in_the_order_of_the_materials() {
     // of the second again.
     let mut bundles = effects();
     bundles.0.extend([
-        metal_shader(id(80), "Particles/Standard Unlit"),
+        gles_program_without_gles3(id(80), "Particles/Standard Unlit"),
         shader(id(81), "Mobile/Particles/Multiply"),
         material(82, "unheld_mat", r(80), 0),
         material(83, "multiply_mat", r(81), 0),
@@ -1378,4 +1466,85 @@ fn shader_programs_are_numbered_in_the_order_of_the_materials() {
     for role in ["model", "shader/0", "shader/1"] {
         assert_eq!(file(&asset, role), file(&again, role), "{role}");
     }
+}
+
+/// Replaces the object of `bundles` with the id of `shader` by `shader`.
+fn replace_shader(bundles: &mut Bundles, shader: Object) {
+    let at = bundles.0.iter().position(|o| o.id == shader.id).unwrap();
+    bundles.0[at] = shader;
+}
+
+#[test]
+fn a_shader_built_for_metal_alone_has_passes_without_programs() {
+    let mut bundles = effects();
+    replace_shader(&mut bundles, metal_only_shader(id(42), EMBEDDED));
+    let program = ShaderProgram
+        .convert(id(42), &bundles)
+        .expect("a document")
+        .expect("an asset");
+    let asset = convert(&bundles).expect("an asset");
+    let Content::File { bytes, .. } = &program.members[0].content else {
+        panic!("not a file")
+    };
+    assert_eq!(&file(&asset, "shader/0"), bytes);
+    let document = json_of(&asset, "shader/0");
+    let passes = &document["sub_shaders"][0]["passes"];
+    assert_eq!(passes.as_array().map(Vec::len), Some(1), "{document}");
+    assert_eq!(passes[0]["programs"], json!([]), "{document}");
+    assert_eq!(unity(&asset, 0)["shaderProgram"], json!(0));
+}
+
+#[test]
+fn a_shader_the_shader_program_form_finds_malformed_has_no_member() {
+    // One keyword flag for no keyword names.
+    let mut bundles = effects();
+    replace_shader(
+        &mut bundles,
+        shader_with(id(42), EMBEDDED, Value::Bytes(vec![0]), &[9], Vec::new()),
+    );
+    let error = ShaderProgram.convert(id(42), &bundles).unwrap_err();
+    assert_eq!(error.code, "malformed");
+    let asset = convert(&bundles).expect("an asset");
+    assert!(!roles(&asset).iter().any(|role| role.starts_with("shader/")));
+    assert_eq!(unity(&asset, 0)["shader"], json!(EMBEDDED));
+    assert!(unity(&asset, 0).get("shaderProgram").is_none());
+}
+
+#[test]
+fn a_shader_of_a_bundle_whose_container_does_not_list_it_is_a_member() {
+    let mut bundles = effects();
+    bundles
+        .0
+        .push(shader(other(201), "Mobile/Particles/Multiply"));
+    *bundles.field(41, &["m_Shader"]) = r_other(201);
+    let asset = convert(&bundles).expect("an asset");
+    let shaders: Vec<&str> = roles(&asset)
+        .into_iter()
+        .filter(|role| role.starts_with("shader/"))
+        .collect();
+    assert_eq!(shaders, ["shader/0"]);
+    assert_eq!(
+        json_of(&asset, "shader/0")["name"],
+        json!("Mobile/Particles/Multiply")
+    );
+    assert_eq!(unity(&asset, 0)["shaderProgram"], json!(0));
+}
+
+#[test]
+fn a_material_whose_shader_is_not_a_shader_fails() {
+    let mut bundles = effects();
+    *bundles.field(41, &["m_Shader"]) = r(43);
+    let error = convert(&bundles).unwrap_err();
+    assert_eq!(error.code, "malformed", "{error}");
+}
+
+#[test]
+fn the_shader_program_form_is_of_version_1() {
+    // The effects carry the documents of that form: a new version of it needs one of this.
+    assert_eq!(
+        ShaderProgram.version(),
+        1,
+        "bump the version of music-video-effect too"
+    );
+    assert_eq!(MusicVideoEffect.version(), 2);
 }

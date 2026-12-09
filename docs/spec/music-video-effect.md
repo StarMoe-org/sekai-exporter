@@ -86,7 +86,7 @@ The materials keep the shaders they name. Some shaders are the engine's own, suc
 |---|---|
 | `shaderProgram` | `n`, the member `shader/<n>` that holds the document of the material's shader. Absent for a material whose shader is the engine's own, is listed by a container, or has no document (below) |
 
-The shaders are numbered from 0 in the order of the materials of the model file (`materials`): a shader takes the next number when the first material of it is written, and a later material of it names the same member. A shader that the `shader-program` form does not hold, with the error `unsupported` (its §3), has no member, and its materials have no `shaderProgram`; the asset is produced all the same. A shader whose build holds no programs for OpenGL ES at all, such as one built for Metal alone, is held: its passes have empty `programs`, as in the `shader-program` form. A shader of the effects of the game whose only pass draws no colour, such as `Universal Render Pipeline/Lit` with its pass `DepthOnly` alone, is written as any other: the document says what the pass is, and a player that draws the passes the game's renderer draws draws nothing with it.
+The shaders are numbered from 0 in the order of the materials of the model file (`materials`): a shader takes the next number when the first material of it is written, and a later material of it names the same member. A shader for which the `shader-program` form gives an error, such as `unsupported` (its §3) or `malformed`, has no member, and its materials have no `shaderProgram`; the asset is produced all the same, as in version 1, which read only the shader's name. A shader whose build holds no programs for OpenGL ES at all, such as one built for Metal alone, is held: its passes have empty `programs`, as in the `shader-program` form. A shader of the effects of the game whose only pass draws no colour, such as `Universal Render Pipeline/Lit` with its pass `DepthOnly` alone, is written as any other: the document says what the pass is, and a player that draws the passes the game's renderer draws draws nothing with it.
 
 Each node has these keys in its `extras`, beside those of every model file:
 
@@ -150,7 +150,7 @@ A component that stores no switch, such as a particle system, is enabled. The do
 | A controller does not hold what its layer or state names, such as its default state | Error `malformed` |
 | An animation clip is one that clip binaries do not hold, or is malformed; a texture cannot be decoded | That error, as in the `music-video-timeline` form |
 | The model file or a component document cannot be written | The error its page gives |
-| A shader that only the effects carry gives an error other than `unsupported` in the `shader-program` form, or a material names an object that is not a shader | That error, or `malformed` |
+| A material names an object that is not a shader | `malformed` |
 
 ## 4. Container
 
@@ -169,7 +169,7 @@ In the tests of `crates/sekai-moesekai` (`tests/music_video_effect.rs`) and `cra
 - the keys of the nodes, among them the culling mode of an animator other than 0, and that an animator plays the default state of its layer, not the state the first transition of its entry leads to;
 - that a controller without a layer plays nothing, and that controllers with parameters, behaviours, several layers or a blend tree give `unsupported`;
 - that a material keeps a shader its bundle embeds and names a shader of the engine in `engineShader`, and that the meshes and materials of particles are in the model file without a node;
-- that a shader only the effects carry is the member `shader/<n>`, with the bytes the `shader-program` form gives for it, and that its material names it in `shaderProgram`; that a shader a container lists is named only; that a shader the `shader-program` form gives `unsupported` for has no member and no key, and the asset is produced; that the shaders are numbered in the order of the materials, each once, and that a shader without a member takes no number;
+- that a shader only the effects carry is the member `shader/<n>`, with the bytes the `shader-program` form gives for it, and that its material names it in `shaderProgram`; that a shader a container lists is named only; that a shader of a bundle whose container does not list it is a member; that a shader the `shader-program` form gives `unsupported` or `malformed` for has no member and no key, and the asset is produced; that a shader built for Metal alone is a member whose pass has empty `programs`; that a material whose shader is not a shader fails as `malformed`; that the shaders are numbered in the order of the materials, each once, and that a shader without a member takes no number;
 - each reference of a component document of version 2, and that a component that refers to a game object of another bundle gives `unsupported`;
 - that a module that is off is left out of the document unless a clip of the document binds a curve to its switch, while a module that is on and the fields that are not modules are written, and that the model file does not change;
 - that the same timeline gives the same bytes.

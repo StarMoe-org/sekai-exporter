@@ -15,7 +15,7 @@ use std::fmt;
 use sekai_format::identity::VersionIdentity;
 
 pub use crypto::Secrets;
-pub use region::{Client, Kind, Network, Package, Region, SecretNames, Urls};
+pub use region::{Client, Kind, Network, Package, Region, SecretNames, Story, Urls};
 pub use tables::{TableSource, Tables};
 
 use crate::sink::Sink;

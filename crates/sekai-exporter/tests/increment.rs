@@ -3,6 +3,7 @@
 //! other content, while a third bundle stays the same. `sekai-exporter gc` of the sites these
 //! updates keep.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -128,6 +129,8 @@ fn versions() -> BTreeMap<String, Vec<Bundle>> {
 struct Scratch {
     root: PathBuf,
     cdn: Cdn,
+    /// The configuration of the story view of the region `r`, when it has one.
+    story: RefCell<Option<serde_json::Value>>,
 }
 
 impl Scratch {
@@ -139,7 +142,13 @@ impl Scratch {
         Self {
             root,
             cdn: Cdn::start(versions(), "1"),
+            story: RefCell::default(),
         }
+    }
+
+    /// Gives the region `r` the story view `story`, or none.
+    fn set_story(&self, story: Option<serde_json::Value>) {
+        *self.story.borrow_mut() = story;
     }
 
     /// Runs `update` of the region into the output directory `output`, publishing to `bucket`
@@ -194,6 +203,9 @@ impl Scratch {
     ) -> Command {
         let regions = ["r", "s"].map(|name| (name.to_owned(), self.cdn.region()));
         let mut config = json!({ "regions": serde_json::Map::from_iter(regions) });
+        if let Some(story) = self.story.borrow().clone() {
+            config["regions"]["r"]["story"] = story;
+        }
         if let Some(bucket) = bucket {
             config["publish"] = json!({ "s3": bucket.section(PREFIX) });
         }
@@ -490,6 +502,175 @@ mod gc {
     }
 }
 
+/// Updates of a region with a story view, which they publish before its assets.
+mod story {
+    use super::*;
+
+    /// The story view of the data bundle, with the bundles it depends on.
+    fn data() -> serde_json::Value {
+        json!({ "only": ["a/"] })
+    }
+
+    /// The line that `printed` gives for the update of `key` to the version `value`.
+    fn line<'p>(printed: &'p str, key: &str, value: &str) -> &'p str {
+        let start = format!("{key} 1.0.0-{value} ");
+        let found = printed.lines().find(|line| line.starts_with(&start));
+        found.unwrap_or_else(|| panic!("no line for {key} {value}: {printed}"))
+    }
+
+    /// How many files the current pointer of `view` in the output directory `output` publishes.
+    fn count(scratch: &Scratch, output: &str, view: &str) -> u64 {
+        scratch.files(output, view)["paths"]["files"]
+            .as_u64()
+            .unwrap()
+    }
+
+    /// The state of the region `r` that the output directory `output` keeps: its root and its
+    /// last version.
+    fn state(scratch: &Scratch, output: &str) -> [Vec<u8>; 2] {
+        ["state/regions/r.json", "state/versions/r.json"]
+            .map(|name| std::fs::read(scratch.root.join(output).join(name)).unwrap())
+    }
+
+    #[test]
+    fn a_story_view_is_published_first_and_the_assets_take_its_units_from_its_records() {
+        let scratch = Scratch::new("story-first");
+        // Both sites know the files of every bundle of version 2, as an update without a story
+        // view leaves them.
+        scratch.cdn.serve_version("2");
+        scratch.update("site", None);
+        scratch.update("plain", None);
+        // In version 3 the data bundle declares other content; the scene it depends on and the
+        // lone bundle stay the same.
+        scratch.cdn.serve_version("3");
+        scratch.update("plain", None);
+        scratch.set_story(Some(data()));
+        let downloads = scratch.cdn.downloads("a/data");
+        let printed = scratch.update("site", None);
+
+        let story = line(&printed, "r-story", "3");
+        let assets = line(&printed, "r", "3");
+        assert!(story.contains(" published "), "{printed}");
+        // The data bundle and the scene name each other's files, so the story view holds both,
+        // and both windows hold the data bundle, which declares other content: it evaluates both
+        // units, and converts nothing, since their objects are those of version 2.
+        assert!(printed.contains("units 2 reused 0"), "{printed}");
+        assert!(story.contains(" converted 0 "), "{printed}");
+        let first = |line: &str| printed.find(line).unwrap();
+        assert!(first(story) < first(assets), "{printed}");
+        // The assets take the units of the data bundle and of the scene from the records of the
+        // story view, and keep the lone bundle: they convert and download nothing.
+        assert!(printed.contains("units 3 reused 3"), "{printed}");
+        assert!(assets.contains(" converted 0 "), "{printed}");
+        assert_eq!(scratch.cdn.downloads("a/data"), downloads + 1);
+
+        // The story view holds the assets of the data bundle alone.
+        let held = count(&scratch, "site", "story");
+        assert!(
+            held > 0 && held < count(&scratch, "site", "canonical"),
+            "{held}"
+        );
+        // The views of the assets and the state of the region are those of an update without a
+        // story view.
+        for view in VIEWS {
+            let files = scratch.files("site", view);
+            assert_eq!(files, scratch.files("plain", view), "{view}");
+        }
+        assert_eq!(state(&scratch, "site"), state(&scratch, "plain"));
+
+        let again = scratch.update("site", None);
+        assert!(
+            line(&again, "r-story", "3").ends_with(" unchanged"),
+            "{again}"
+        );
+        assert!(line(&again, "r", "3").ends_with(" unchanged"), "{again}");
+
+        // Other bundles are another story view, published again; the assets stay unchanged.
+        let data_view = scratch.files("site", "story");
+        scratch.set_story(Some(json!({ "only": ["e/"] })));
+        let checked = scratch.attempt(&["update", "r"], "site", None, &["--check"]);
+        let checked = String::from_utf8_lossy(&checked.stdout).into_owned();
+        assert!(
+            line(&checked, "r-story", "3").contains(" changed: "),
+            "{checked}"
+        );
+        assert!(
+            line(&checked, "r", "3").ends_with(" unchanged"),
+            "{checked}"
+        );
+        let other = scratch.update("site", None);
+        assert!(
+            line(&other, "r-story", "3").contains(" published "),
+            "{other}"
+        );
+        assert!(line(&other, "r", "3").ends_with(" unchanged"), "{other}");
+        assert_ne!(scratch.files("site", "story"), data_view);
+    }
+
+    #[test]
+    fn a_story_view_from_nothing_leaves_the_assets_as_an_update_without_it_publishes() {
+        let scratch = Scratch::new("story-nothing");
+        scratch.set_story(Some(data()));
+        let printed = scratch.update("site", None);
+        assert!(
+            line(&printed, "r-story", "1").contains(" published "),
+            "{printed}"
+        );
+        // Nothing knew the files of the scene, so only the update of the assets finds that the
+        // data bundle depends on it, and evaluates its unit again.
+        assert!(printed.contains("units 3 reused 0"), "{printed}");
+        scratch.set_story(None);
+        scratch.update("fresh", None);
+        for view in VIEWS {
+            let files = scratch.files("site", view);
+            assert_eq!(files, scratch.files("fresh", view), "{view}");
+        }
+        // gc keeps what both views and their states refer to. The story view and the assets each
+        // wrote a record pack, and gc merges the two small packs into one.
+        let listed = scratch.gc("site", None, &["--grace", "0s"]);
+        let kinds = ["records/units", "records/derivations", "chunks", "store"];
+        for kind in kinds {
+            assert_eq!(garbage(&listed, kind), reported(0, 0), "{listed}");
+        }
+        assert!(listed.contains("records/packs: new 1 files"), "{listed}");
+        scratch.gc("site", None, &["--grace", "0s", "--delete"]);
+        finds_no_garbage(&scratch.gc("site", None, &["--grace", "0s"]));
+        let story = scratch.files("site", "story");
+        assert!(story["paths"]["files"].as_u64().unwrap() > 0, "{story}");
+        scratch.set_story(Some(data()));
+        let again = scratch.update("site", None);
+        assert!(
+            line(&again, "r-story", "1").ends_with(" unchanged"),
+            "{again}"
+        );
+        assert!(line(&again, "r", "1").ends_with(" unchanged"), "{again}");
+    }
+
+    #[test]
+    fn a_story_view_that_fails_leaves_the_assets_to_their_update() {
+        let scratch = Scratch::new("story-fails");
+        scratch.set_story(Some(json!({ "only": ["e/"] })));
+        // A file where the pointers of the story view go keeps it from being published.
+        let blocked = scratch.root.join("site/published/r/story");
+        std::fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+        std::fs::write(&blocked, b"").unwrap();
+        let failed = scratch.attempt(&["update", "r"], "site", None, &[]);
+        let stdout = String::from_utf8_lossy(&failed.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&failed.stderr).into_owned();
+        assert_eq!(failed.status.code(), Some(1), "{stdout}\n{stderr}");
+        assert!(stderr.contains("r-story: "), "{stderr}");
+        assert!(line(&stdout, "r", "1").contains(" published "), "{stdout}");
+
+        std::fs::remove_file(&blocked).unwrap();
+        let again = scratch.update("site", None);
+        assert!(
+            line(&again, "r-story", "1").contains(" published "),
+            "{again}"
+        );
+        assert!(line(&again, "r", "1").ends_with(" unchanged"), "{again}");
+    }
+}
+
 /// Updates that publish to a bucket.
 #[cfg(feature = "s3")]
 mod bucket {
@@ -627,6 +808,12 @@ mod bucket {
     /// pointers of both views are in the bucket and the work directory holds no downloads, and
     /// returns what it printed.
     fn watched(scratch: &Scratch, output: &str, bucket: &Server) -> String {
+        watched_until(scratch, output, bucket, &VIEWS)
+    }
+
+    /// Runs `update r --watch 1s` as [`watched`] does, until the pointers of `views` are in the
+    /// bucket.
+    fn watched_until(scratch: &Scratch, output: &str, bucket: &Server, views: &[&str]) -> String {
         let mut watching = scratch
             .command(&["update", "r"], output, Some(bucket), &["--watch", "1s"])
             .stdout(Stdio::piped())
@@ -643,7 +830,7 @@ mod bucket {
         // published the version. It removes the directories one after the other, so the watch
         // is stopped only once nothing but the kept files is left.
         let work = scratch.root.join(output).join("r");
-        let published = || VIEWS.iter().all(|view| pointer(bucket, view).is_some());
+        let published = || views.iter().all(|view| pointer(bucket, view).is_some());
         let emptied = || {
             work.is_dir()
                 && names(&work)
@@ -691,6 +878,65 @@ mod bucket {
         for view in VIEWS {
             assert_eq!(files_of(&bucket, view), files_of(&fresh, view), "{view}");
         }
+    }
+
+    #[test]
+    fn a_story_view_on_an_empty_output_takes_the_units_the_assets_recorded() {
+        let scratch = Scratch::new("story-empty-output");
+        let bucket = Server::start();
+        scratch.update("first", Some(&bucket));
+        let downloads = ["a/data", "b/scene"].map(|name| scratch.cdn.downloads(name));
+        scratch.set_story(Some(json!({ "only": ["a/"] })));
+        let printed = scratch.update("second", Some(&bucket));
+        // A machine whose catalog knows no bundle reads their files from the state of the
+        // assets, so the units of the story view have the windows and the keys they have there
+        // and take their records: nothing is downloaded or converted.
+        assert!(printed.contains("units 2 reused 2"), "{printed}");
+        assert!(printed.contains("r 1.0.0-1 unchanged"), "{printed}");
+        let story = printed
+            .lines()
+            .find(|line| line.starts_with("r-story 1.0.0-1 "));
+        let story = story.unwrap_or_else(|| panic!("{printed}"));
+        assert!(
+            story.contains(" published ") && story.contains(" converted 0 "),
+            "{printed}"
+        );
+        let after = ["a/data", "b/scene"].map(|name| scratch.cdn.downloads(name));
+        assert_eq!(after, downloads);
+        assert!(pointer(&bucket, "story").is_some());
+    }
+
+    #[test]
+    fn a_watch_publishes_the_story_view_first_and_downloads_its_bundles_once() {
+        let scratch = Scratch::new("watch-story");
+        scratch.set_story(Some(json!({ "only": ["e/"] })));
+        let bucket = Server::start();
+        let printed = watched_until(
+            &scratch,
+            "watching",
+            &bucket,
+            &["canonical", "storage", "story"],
+        );
+        let first = |start: &str| {
+            let found = printed.find(start);
+            found.unwrap_or_else(|| panic!("{start}: {printed}"))
+        };
+        assert!(
+            first("r-story 1.0.0-1 published") < first("r 1.0.0-1 published"),
+            "{printed}"
+        );
+        // The update of the assets takes the lone bundle from the records of the story view.
+        assert_eq!(scratch.cdn.downloads("e/lone"), 1);
+        let work = scratch.root.join("watching/r");
+        assert_eq!(names(&work), ["catalog.redb", "indexes.redb", "kept"]);
+
+        scratch.set_story(None);
+        let fresh = Server::start();
+        scratch.update("fresh", Some(&fresh));
+        for view in VIEWS {
+            assert_eq!(files_of(&bucket, view), files_of(&fresh, view), "{view}");
+        }
+        assert!(pointer_of(&fresh, "r", "story").is_none());
     }
 
     /// Makes the records of `bucket` say that their runs did not look for roots of `form`, as

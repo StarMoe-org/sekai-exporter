@@ -178,6 +178,12 @@ commands:
       of the entry, and its assets are published in the canonical layout at
       <region>/client, under the version <application version>-<content hash>.
       Its state is kept apart from the region's, under <region>-client.
+      A region whose configuration has a story entry is updated twice: first
+      its story view, the assets of the bundles that hold its scenarios with
+      their episodes, published at <region>/story with a state of its own,
+      <region>-story; then its assets, which take the units of those bundles
+      from the records of the view. A story view that fails is printed and the
+      assets are updated all the same; the run then exits with 1.
       --watch keeps the regions up to date and does not return: every
       <interval>, such as 60s or 5m, it looks up the current version of each
       region as --check does, and updates the ones that changed, one after

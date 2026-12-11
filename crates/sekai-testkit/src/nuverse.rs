@@ -41,6 +41,8 @@ struct State {
     /// The bundles of each asset version, by the value of the version document.
     versions: BTreeMap<String, Vec<Bundle>>,
     current: Mutex<String>,
+    /// How many times each bundle was downloaded, by its name.
+    downloads: Mutex<BTreeMap<String, usize>>,
 }
 
 /// A CDN served on a local port.
@@ -56,6 +58,7 @@ impl Cdn {
         let state = Arc::new(State {
             versions,
             current: Mutex::new(current.to_owned()),
+            downloads: Mutex::default(),
         });
         let shared = Arc::clone(&state);
         let host = http::listen(move |request| match shared.answer(&request.path) {
@@ -73,6 +76,16 @@ impl Cdn {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         *current = value.to_owned();
+    }
+
+    /// How many times the bundle `name` was downloaded, in any asset version.
+    pub fn downloads(&self, name: &str) -> usize {
+        let downloads = self
+            .state
+            .downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        downloads.get(name).copied().unwrap_or(0)
     }
 
     /// The configuration of a region of the CDN, whose secrets [`Cdn::write_secrets`] writes.
@@ -115,6 +128,11 @@ impl State {
             return Some(encrypt(&manifest(value, bundles)));
         }
         let bundle = bundles.iter().find(|bundle| bundle.name == rest)?;
+        let mut downloads = self
+            .downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *downloads.entry(bundle.name.clone()).or_default() += 1;
         Some([&PREFIXED, bundle.bytes.as_slice()].concat())
     }
 }

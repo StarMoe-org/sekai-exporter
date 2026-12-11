@@ -58,6 +58,8 @@ Each region runs in a process of its own, named on the command line. The record 
 
 Game data tables are read from the region's `tables` source. Table rows are not part of the record of derivations: an `update` keeps the assets of the table stage as [the table stage](#table-stage) says, and `export` builds them in every run.
 
+A region with a [story view](spec/story-view.md) is updated twice in a row: first a selection of its bundles, those that hold its scenarios, with a state of its own, and then the whole version. The selection evaluates its units with every converter, so the second update takes their [unit records](#streaming-evaluation) and evaluates only the other units ([The story view](publishing.md#the-story-view)).
+
 ## The client source
 
 Assets inside the client package go through the same pipeline. `sekai-exporter export` reads an APK, or an XAPK that holds several APKs, when `--class-table` names a TPK file with the layouts of the engine classes. The files under `assets/bin/Data/`, or the entries of a UnityFS container among them, become one bundle named `player`. Files that the player data stores in parts are joined first. The cue sheets of the streaming assets become a bundle named `streamingassets`, and each Unity bundle among the streaming assets is a bundle under its own name, as the [sources](sources.md#region-configuration) describe.

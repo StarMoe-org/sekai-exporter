@@ -14,6 +14,7 @@
 |---|---|
 | `canonical` | [发布](spec/publication.zh-CN.md)的路径：`<name>.asset.json`、`<name>.<extension>` 或 `<name>/<role>.<extension>` |
 | `storage` | [storage 视图](spec/storage-view.zh-CN.md)的路径 |
+| `story` | 发布的路径，限于 [story 视图](spec/story-view.zh-CN.md)的资产 |
 
 视图的每次发布都向 store 写入一份**路径索引**，并在视图的指针 `<区服>/<视图>/current.json` 中以 `paths` 指向它。同一份指针还保存在 `<区服>/<视图>/versions/<发布版本>.json`，因此只要对象仍保留，较新的版本发布之后旧版本依然可访问。
 
@@ -30,6 +31,8 @@
   "routes": [
     { "pattern": "/jp-storage/{path}", "region": "jp", "view": "storage" },
     { "pattern": "/storage/{region}/{path}", "view": "storage" },
+    { "pattern": "/story/{region}@{version}/{path}", "view": "story" },
+    { "pattern": "/story/{region}/{path}", "view": "story" },
     { "pattern": "/{region}@{version}/{path}", "view": "canonical" },
     { "pattern": "/{region}/{path}", "view": "canonical" }
   ],

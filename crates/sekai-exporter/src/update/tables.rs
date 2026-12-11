@@ -73,6 +73,12 @@ pub(super) fn table_bindings(tables: &[TableOutput]) -> Result<Vec<Binding>, Str
         .collect()
 }
 
+/// The converters that build the assets of a story view from game data tables: those of its
+/// episodes, which name the scenarios of the view.
+pub(super) fn story_table_converters() -> Vec<Box<dyn TableConverter>> {
+    episode_converters()
+}
+
 /// The converters that build assets from game data tables.
 pub(super) fn table_converters() -> Vec<Box<dyn TableConverter>> {
     let mut converters = episode_converters();

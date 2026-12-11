@@ -1,6 +1,7 @@
 //! `sekai-exporter update`: the current version of a region, from its source to a publication.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use sekai_catalog::db::{Catalog, CatalogDerivations, CostRow, IndexCache};
 use sekai_catalog::store::parse_hex;
 use sekai_catalog::{Key, LocalStore, MemoryHoldings, Objects, Store};
 use sekai_convert::Converter;
+use sekai_convert::tables::TableConverter;
 use sekai_format::AssetDocument;
 use sekai_format::identity::{RecordedVersion, VersionIdentity};
 use sekai_format::publication;
@@ -41,6 +43,7 @@ mod fetch;
 mod files;
 pub(crate) mod journal;
 pub(crate) mod site;
+mod story;
 mod tables;
 mod uploads;
 mod views;
@@ -50,7 +53,7 @@ use backed::Backed;
 use fetch::{Arriving, EarlierRun, Fetcher, declared_content, identify, in_opening_order};
 use files::KnownIndexes;
 use site::{Site, Stored};
-use tables::{build_tables, table_bindings, table_converters};
+use tables::{build_tables, story_table_converters, table_bindings, table_converters};
 use uploads::Uploads;
 use views::{Advance, Causes};
 
@@ -90,6 +93,7 @@ impl Options {
             region,
             work: &self.output,
             scratch: false,
+            story: None,
         })
     }
 }
@@ -103,14 +107,45 @@ struct Run<'o> {
     /// Whether `work` is removed after the update, so that no later run takes its downloads,
     /// which then leave it as soon as the evaluation is done with them.
     scratch: bool,
+    /// The prefixes of the bundles of the story view, when the update publishes the story view
+    /// of the region instead of its assets.
+    story: Option<&'o [String]>,
 }
 
-impl Run<'_> {
-    /// The name the state of the region is kept under: the region, or `<region>-client` for its
-    /// client package, so that the two never share a state.
+impl<'o> Run<'o> {
+    /// The update of the story view of the region of this update, whose bundles are those whose
+    /// names start with one of `prefixes`, with the bundles they depend on. It works where this
+    /// update does.
+    fn of_story<'s>(&self, prefixes: &'s [String]) -> Run<'s>
+    where
+        'o: 's,
+    {
+        Run {
+            options: self.options,
+            region: self.region,
+            work: self.work,
+            scratch: self.scratch,
+            story: Some(prefixes),
+        }
+    }
+
+    /// The name the state of the region is kept under: the region, `<region>-client` for its
+    /// client package or `<region>-story` for its story view, so that no two share a state.
     fn state_key(&self) -> String {
         if self.options.client {
             format!("{}-client", self.region)
+        } else if self.story.is_some() {
+            format!("{}-story", self.region)
+        } else {
+            self.region.to_owned()
+        }
+    }
+
+    /// The name the catalog records the bundles of the update under: the region, whose bundles
+    /// its assets and its story view share, or `<region>-client` for its client package.
+    fn catalog_key(&self) -> String {
+        if self.options.client {
+            self.state_key()
         } else {
             self.region.to_owned()
         }
@@ -121,9 +156,38 @@ impl Run<'_> {
         let region = self.region;
         if self.options.client {
             vec![client_target(region)]
+        } else if self.story.is_some() {
+            vec![story_target(region)]
         } else {
             vec![canonical_target(region), storage_target(region)]
         }
+    }
+
+    /// The prefixes that select the bundles of the update: those of its story view, or those of
+    /// `--only`. None select every bundle.
+    fn only(&self) -> &'o [String] {
+        self.story.unwrap_or(&self.options.only)
+    }
+
+    /// The converters that build the assets of the update from game data tables: for a story
+    /// view, only the one of episodes.
+    fn table_converters(&self) -> Vec<Box<dyn TableConverter>> {
+        if self.story.is_some() {
+            story_table_converters()
+        } else {
+            table_converters()
+        }
+    }
+
+    /// The prefixes of the story view that an update of the assets of the region publishes
+    /// first, as `region` configures it: none for a client package, a selection or the update
+    /// of a story view itself.
+    fn story_of(&self, region: &Region) -> Result<Option<Vec<String>>, String> {
+        let options = self.options;
+        if options.client || !options.only.is_empty() || self.story.is_some() {
+            return Ok(None);
+        }
+        story::prefixes(self.region, region)
     }
 }
 
@@ -406,19 +470,22 @@ fn converters_of(region: &Region, secrets: &Secrets) -> Result<Vec<Box<dyn Conve
 }
 
 /// What the assets of a run with `converters`, the class layouts `classes` and the loose objects
-/// `loose` follow from besides its inputs, by part: the identity of the evaluation of its units
-/// and, when it builds assets from tables, the form and version of each table converter.
+/// `loose` follow from besides its inputs, by part: the identity of the evaluation of its units,
+/// the form and version of each converter of `tables` when it builds assets from tables, and the
+/// bundles of the story view of `story` when it publishes one.
 fn evaluation_identity(
     converters: &[Box<dyn Converter>],
     classes: &dyn ClassLayouts,
     loose: Loose<'_>,
-    tables: bool,
+    tables: Option<&[Box<dyn TableConverter>]>,
+    story: Option<&[String]>,
 ) -> BTreeMap<String, String> {
     let mut identity = reuse::evaluation_identity(converters, classes, LIMIT, loose);
-    if tables {
-        identity.extend(sekai_pipeline::tables::evaluation_identity(
-            &table_converters(),
-        ));
+    if let Some(tables) = tables {
+        identity.extend(sekai_pipeline::tables::evaluation_identity(tables));
+    }
+    if let Some(prefixes) = story {
+        identity.insert(story::PART.to_owned(), story::identity(prefixes));
     }
     identity
 }
@@ -457,12 +524,19 @@ fn check(options: &Options) -> Result<bool, lexopt::Error> {
 }
 
 /// Prints whether the current version of the region of `run` differs from the last one that
-/// `site` recorded, and returns whether it is unchanged.
+/// `site` recorded, and so for its story view when it has one, and returns whether both are
+/// unchanged.
 fn check_region(run: &Run<'_>, config: &str, site: &Site<'_>) -> Result<bool, lexopt::Error> {
-    let looked = look(run, config, site)?;
-    let described = looked.change.as_deref().unwrap_or("unchanged");
-    println!("{} {} {described}", run.state_key(), looked.version);
-    Ok(looked.change.is_none())
+    let prefixes = run.story_of(&region_of(run, config)?)?;
+    let story = prefixes.as_deref().map(|prefixes| run.of_story(prefixes));
+    let runs: Vec<&Run<'_>> = std::iter::once(run).chain(story.as_ref()).collect();
+    let mut unchanged = true;
+    for (run, looked) in runs.iter().zip(look_all(&runs, config, site)?) {
+        let described = looked.change.as_deref().unwrap_or("unchanged");
+        println!("{} {} {described}", run.state_key(), looked.version);
+        unchanged &= looked.change.is_none();
+    }
+    Ok(unchanged)
 }
 
 /// The current version of a region, and what an update to it would change.
@@ -473,35 +547,51 @@ struct Looked {
     change: Option<String>,
 }
 
-/// Looks up the current version of the region of `run` and compares it with the last one that
-/// `site` recorded. Nothing is downloaded or written.
-fn look(run: &Run<'_>, config: &str, site: &Site<'_>) -> Result<Looked, String> {
-    let key = run.state_key();
-    let name = key.as_str();
-    let region = region_of(run, config)?;
-    let previous = site::last_version(site.files(), name)?;
-    let tables = open_tables(run.options, &region)?;
-    let secrets = Secrets::new(run.options.secrets.clone());
+/// Looks up the current version of the region of `runs` once and compares it, for each of them,
+/// with the last one that `site` recorded for it. The runs are updates of one region, and what
+/// the source looks up may depend on the last version of the first. Nothing is downloaded or
+/// written.
+fn look_all(runs: &[&Run<'_>], config: &str, site: &Site<'_>) -> Result<Vec<Looked>, String> {
+    let first = runs[0];
+    let region = region_of(first, config)?;
+    let previous = runs
+        .iter()
+        .map(|run| site::last_version(site.files(), &run.state_key()))
+        .collect::<Result<Vec<_>, String>>()?;
+    let tables = open_tables(first.options, &region)?;
+    let secrets = Secrets::new(first.options.secrets.clone());
     let converters = converters_of(&region, &secrets)?;
     let Supply {
         source,
         classes,
         loose,
-    } = open_source(run, region, &secrets)?;
-    let recorded = RecordedVersion {
-        identity: current_identity(
-            name,
-            source.as_ref(),
-            tables.as_ref(),
-            previous.as_ref().map(|recorded| &recorded.identity),
-            &NoRecorder,
-        )?,
-        evaluation: evaluation_identity(&converters, classes.as_ref(), loose, tables.is_some()),
-    };
-    Ok(Looked {
-        version: recorded.identity.name(),
-        change: change(site, &run.targets(), previous.as_ref(), &recorded)?,
-    })
+    } = open_source(first, region, &secrets)?;
+    let identity = current_identity(
+        &first.state_key(),
+        source.as_ref(),
+        tables.as_ref(),
+        previous[0].as_ref().map(|recorded| &recorded.identity),
+        &NoRecorder,
+    )?;
+    let looked = runs.iter().zip(&previous).map(|(run, previous)| {
+        let table_converters = run.table_converters();
+        let tables = tables.as_ref().map(|_| table_converters.as_slice());
+        let recorded = RecordedVersion {
+            identity: identity.clone(),
+            evaluation: evaluation_identity(
+                &converters,
+                classes.as_ref(),
+                loose,
+                tables,
+                run.story,
+            ),
+        };
+        Ok(Looked {
+            version: recorded.identity.name(),
+            change: change(site, &run.targets(), previous.as_ref(), &recorded)?,
+        })
+    });
+    looked.collect()
 }
 
 /// What a run that would record `current` would change at `site` after the run that recorded
@@ -569,8 +659,9 @@ impl Outcome {
 /// Updates the regions of `options` one after another at their site: the bucket of the
 /// configuration when it names one, and otherwise the output directory. A selection runs on the
 /// output directory alone. The regions share the store of the site, so what one region finds or
-/// puts there the next one knows, and `--verify` lists the bucket once. Returns whether every
-/// region was brought to its current version.
+/// puts there the next one knows, and `--verify` lists the bucket once. A region with a story
+/// view has it updated first, as [`update_story`] says. Returns whether every region, and every
+/// story view, was brought to its current version.
 fn update(options: &Options, monitor: &Monitor) -> Result<bool, lexopt::Error> {
     let config = configuration(options)?;
     let bucket = if options.only.is_empty() {
@@ -589,11 +680,34 @@ fn update(options: &Options, monitor: &Monitor) -> Result<bool, lexopt::Error> {
             let mut succeeded = true;
             for run in options.runs() {
                 let region = region_of(&run, &config)?;
+                if let Some(prefixes) = run.story_of(&region)? {
+                    let story = run.of_story(&prefixes);
+                    succeeded &= update_story(&story, region.clone(), &site, journal, monitor);
+                }
                 succeeded &= export_version(&run, region, &site, journal, monitor)?.succeeded();
             }
             Ok(succeeded)
         })
     })?
+}
+
+/// Updates the story view of `story` as [`export_version`] does, and returns whether it is at
+/// its current version. A failure is printed and goes no further: the update of the assets of
+/// the region, which follows, does not depend on it.
+fn update_story(
+    story: &Run<'_>,
+    region: Region,
+    site: &Site<'_>,
+    journal: &Journal<'_>,
+    monitor: &Monitor,
+) -> bool {
+    match export_version(story, region, site, journal, monitor) {
+        Ok(outcome) => outcome.succeeded(),
+        Err(e) => {
+            eprintln!("{}: {e}", story.state_key());
+            false
+        }
+    }
 }
 
 /// Exports the current version of `region` as `run` says, and publishes it at `site`, whose
@@ -665,6 +779,16 @@ fn export_version(
         root,
         publications,
     } = baseline;
+    // A story view knows the files of the bundles of its region from the state of the region's
+    // assets too, so that its units have the windows, and so the keys, they have there.
+    let region_bundles = match run.story {
+        Some(_) => {
+            let _span = monitor.span("plan", "region bundles", &key);
+            let read = RegionState::read_bundles(files, run.region, requests);
+            read.map_err(|e| format!("the state of {}: {e}", run.region))?
+        }
+        None => Vec::new(),
+    };
     // The derivations go to the site as they are made, by an uploader that ends with this scope.
     let uploads = Uploads::new(site, &objects, &records, run.scratch);
     thread::scope(|scope| -> Result<Outcome, lexopt::Error> {
@@ -675,8 +799,9 @@ fn export_version(
             uploads: &uploads,
             requests,
         };
-        let evaluation =
-            opened.evaluate(run, &recorded.identity, &objects, &backed, &state, monitor)?;
+        let identity = &recorded.identity;
+        let known = (&state, region_bundles);
+        let evaluation = opened.evaluate(run, identity, &objects, &backed, known, monitor)?;
         let Some(Evaluation { outcome, bundles }) = evaluation else {
             return Ok(Outcome::Incomplete);
         };
@@ -731,6 +856,10 @@ struct Opened {
     catalog: CatalogDerivations,
     earlier: Vec<EarlierRun>,
     converters: Vec<Box<dyn Converter>>,
+    /// The converters that build assets from the tables, when there are tables.
+    table_converters: Vec<Box<dyn TableConverter>>,
+    /// The prefixes of the bundles of the story view, when the run publishes one.
+    story: Option<Vec<String>>,
     /// Whether the manifest lists the dependencies of the bundles. A directory lists none; they
     /// are read from the bundles once they are fetched.
     listed: bool,
@@ -774,6 +903,8 @@ impl Opened {
             catalog,
             earlier,
             converters,
+            table_converters: run.table_converters(),
+            story: run.story.map(<[String]>::to_vec),
             listed,
             concurrency,
         })
@@ -785,37 +916,47 @@ impl Opened {
             &self.converters,
             self.classes.as_ref(),
             self.loose,
-            self.tables.is_some(),
+            self.tables
+                .as_ref()
+                .map(|_| self.table_converters.as_slice()),
+            self.story.as_deref(),
         )
     }
 
-    /// Evaluates the units of the version `identity` that changed since the run that left
-    /// `state`, with the objects of `objects` and the records of `backed`. Returns `None` when
-    /// some bundles could not be fetched or read.
+    /// Evaluates the units of the version `identity` that changed since the run that left the
+    /// state of `known`, with the objects of `objects` and the records of `backed`. The bundles of
+    /// `known`, those of the state of the region's assets for a story view, tell the files of the
+    /// bundles that the state does not. Returns `None` when some bundles could not be fetched or
+    /// read.
     fn evaluate(
         &self,
         run: &Run<'_>,
         identity: &VersionIdentity,
         objects: &Objects<'_>,
         backed: &Backed<'_>,
-        state: &RegionState,
+        known: (&RegionState, Vec<BundleState>),
         monitor: &Monitor,
     ) -> Result<Option<Evaluation>, lexopt::Error> {
+        let (state, region_bundles) = known;
         let options = run.options;
         let key = run.state_key();
+        // The story view and the assets of a region read the same bundles, which the catalog
+        // records once under the region.
+        let catalog_key = run.catalog_key();
         let all = {
             let _span = monitor.span("manifest", "manifest", &key);
             self.source.manifest(identity).map_err(|e| e.to_string())?
         };
         let mut manifest = manifest_entries(&all);
+        let bundles = with_region_bundles(&state.bundles, region_bundles, &manifest);
         let fetcher = Fetcher {
             source: self.source.as_ref(),
             identity,
             inputs: &self.inputs,
             catalog: self.catalog.catalog(),
-            bundles: &state.bundles,
+            bundles: &bundles,
             earlier: &self.earlier,
-            region: &key,
+            region: &catalog_key,
             monitor,
             fetched: Mutex::default(),
             later: fetch::Later::new(&fetch::LATER, fetch::LATER_BUNDLES),
@@ -826,7 +967,7 @@ impl Opened {
         // A manifest without dependencies has its bundles read as they are evaluated, so the
         // state learns nothing of their files.
         let bundles = if self.listed {
-            let selected = selected(&manifest, &options.only);
+            let selected = selected(&manifest, run.only());
             let fetchable = |name: &str| selected.as_ref().is_none_or(|names| names.contains(name));
             let concurrency = self.concurrency;
             let bundles = fetcher.add_file_dependencies(
@@ -837,7 +978,7 @@ impl Opened {
                 &indexes,
                 concurrency,
             )?;
-            manifest = select(manifest, &options.only);
+            manifest = select(manifest, run.only());
             identify(&fetcher, &all, &mut manifest, concurrency)?;
             bundles
         } else {
@@ -879,7 +1020,7 @@ impl Opened {
         } else {
             Evaluating::Read {
                 manifest,
-                only: &options.only,
+                only: run.only(),
             }
         };
         let entries = in_opening_order(&all, evaluating.entries());
@@ -912,6 +1053,38 @@ fn manifest_entries(all: &[BundleEntry]) -> Vec<Entry> {
             dependencies: entry.dependencies.clone(),
         })
         .collect()
+}
+
+/// The bundles of `state`, with those of `region` that it lacks, or that hold the content the
+/// manifest `entries` declares where those of `state` do not, in name order: what an update
+/// knows of the files of the bundles of its version.
+fn with_region_bundles<'s>(
+    state: &'s [BundleState],
+    region: Vec<BundleState>,
+    entries: &[Entry],
+) -> Cow<'s, [BundleState]> {
+    if region.is_empty() {
+        return Cow::Borrowed(state);
+    }
+    let declared: HashMap<&str, &stream::Content> = entries
+        .iter()
+        .filter_map(|entry| Some((entry.name.as_str(), entry.content.as_ref()?)))
+        .collect();
+    let current =
+        |bundle: &BundleState| declared.get(bundle.name.as_str()) == Some(&&bundle.content);
+    let mut known: BTreeMap<String, BundleState> = region
+        .into_iter()
+        .map(|bundle| (bundle.name.clone(), bundle))
+        .collect();
+    for bundle in state {
+        match known.get(&bundle.name) {
+            Some(other) if current(other) && !current(bundle) => {}
+            _ => {
+                known.insert(bundle.name.clone(), bundle.clone());
+            }
+        }
+    }
+    Cow::Owned(known.into_values().collect())
 }
 
 /// What a complete evaluation of a version gave.
@@ -1039,6 +1212,10 @@ fn client_target(region: &str) -> String {
     format!("{region}/client")
 }
 
+fn story_target(region: &str) -> String {
+    format!("{region}/story")
+}
+
 /// The publications of a version and the assets it built from tables.
 struct Views {
     /// The publication of each target, in the order of [`Options::targets`], so the one in the
@@ -1096,8 +1273,9 @@ impl Context<'_> {
     }
 
     /// The publications of the version `name` that `advance` reaches, patched from the previous
-    /// `publications`, with the converters of `opened`: the view of a client package, or the
-    /// canonical and the storage view of the assets of a region with those built from tables.
+    /// `publications`, with the converters of `opened`: the view of a client package, the story
+    /// view of a region with its episodes, or the canonical and the storage view of the assets of
+    /// a region with those built from tables.
     fn publish(
         &self,
         name: &str,
@@ -1114,6 +1292,17 @@ impl Context<'_> {
             return Ok(Views {
                 published: vec![(target, client)],
                 tables: Vec::new(),
+            });
+        }
+        if self.run.story.is_some() {
+            let target = story_target(region);
+            let previous = publications.of(&target);
+            let lookup = previous.lookup(self.objects);
+            let tables = self.build_tables(opened, advance.state, &owners, &lookup)?;
+            let story = self.canonical("story", name, previous, advance, &owners, &tables)?;
+            return Ok(Views {
+                published: vec![(target, story)],
+                tables,
             });
         }
         let target = canonical_target(region);
@@ -1187,7 +1376,7 @@ impl Context<'_> {
         };
         let read = |name: &str| tables.read(name).map_err(io::Error::other);
         let stage = TableStage {
-            converters: &table_converters(),
+            converters: &opened.table_converters,
             read: &read,
             store: self.objects,
             recorder: self.monitor,
@@ -1451,6 +1640,61 @@ mod tests {
         assert_eq!(runs(&client), [("jp-client".to_owned(), client_targets)]);
         assert!(options(&["--client", "--check"]).is_ok());
         assert!(options(&["--client", "--rebuild-tables"]).is_err());
+    }
+
+    #[test]
+    fn a_story_view_keeps_its_own_state_and_reads_the_catalog_of_its_region() {
+        let assets = options(&[]).unwrap();
+        let run = assets.runs().next().unwrap();
+        let prefixes = vec!["a/".to_owned()];
+        let story = run.of_story(&prefixes);
+        assert_eq!(story.state_key(), "jp-story");
+        assert_eq!(story.targets(), ["jp/story"]);
+        assert_eq!(story.catalog_key(), "jp");
+        assert_eq!(story.only(), ["a/"]);
+        assert_eq!(run.catalog_key(), "jp");
+        assert!(run.only().is_empty());
+        let client = options(&["--client"]).unwrap();
+        assert_eq!(client.runs().next().unwrap().catalog_key(), "jp-client");
+    }
+
+    #[test]
+    fn only_an_update_of_the_assets_publishes_a_story_view_first() {
+        let config = r#"{"regions": {"jp": {"kind": "dir", "directory": "d", "story": {}}}}"#;
+        let region = Region::load("jp", config).unwrap();
+        let first = |options: &Options| options.runs().next().unwrap().story_of(&region);
+        let assets = options(&[]).unwrap();
+        let chosen = first(&assets).unwrap().unwrap();
+        assert_eq!(chosen, story::SCENARIO_BUNDLES);
+        let run = assets.runs().next().unwrap();
+        assert_eq!(run.of_story(&chosen).story_of(&region).unwrap(), None);
+        for flags in [&["--client"][..], &["--only", "a/"]] {
+            assert_eq!(first(&options(flags).unwrap()).unwrap(), None, "{flags:?}");
+        }
+    }
+
+    #[test]
+    fn the_evaluation_of_a_story_view_names_its_bundles_and_the_tables_of_episodes_alone() {
+        let converters = converters(None);
+        let identity = |tables: &[Box<dyn TableConverter>], story: Option<&[String]>| {
+            let loose = Loose::default();
+            evaluation_identity(&converters, &NoClasses, loose, Some(tables), story)
+        };
+        let tables = |identity: &BTreeMap<String, String>| -> Vec<String> {
+            let parts = identity.keys().filter(|part| part.starts_with("table "));
+            parts.cloned().collect()
+        };
+        let prefixes = vec!["a/".to_owned()];
+        let story = identity(&story_table_converters(), Some(&prefixes));
+        let assets = identity(&table_converters(), None);
+        let story_tables = story_table_converters();
+        let episodes = story_tables.iter().map(|c| format!("table {}", c.name()));
+        assert_eq!(tables(&story), episodes.collect::<Vec<_>>());
+        assert!(tables(&story).iter().all(|part| assets.contains_key(part)));
+        assert_eq!(story[story::PART], story::identity(&prefixes));
+        assert!(!assets.contains_key(story::PART));
+        // The parts of the units are the same, so the records of one are the other's.
+        assert_eq!(story["unit"], assets["unit"]);
     }
 
     #[test]

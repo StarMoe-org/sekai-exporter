@@ -97,6 +97,7 @@
 | `canonical` | 需要完整资产的程序 | 每个资产按其形式写出，附资产文档 |
 | `storage` | 按路径读取文件的网站与播放器 | [storage 视图](docs/spec/storage-view.zh-CN.md)：Moesekai 网站所读取的资源存储的路径树，使用网页格式 |
 | `client` | 读取客户端安装包内容的程序 | 客户端从安装包中加载、不经下载的资产 |
+| `story` | 在新版本其他资产之前就需要其剧本的读取方 | [story 视图](docs/spec/story-view.zh-CN.md)：含有剧本的资源包的资产及其话，先于版本的其他视图发布 |
 
 ```mermaid
 flowchart LR

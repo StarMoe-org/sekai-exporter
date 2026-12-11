@@ -46,6 +46,7 @@ This page lists every part of the exporter with its state, so that anyone can se
 | `index` layout and publication documents | Done | [Publication documents](spec/publication.md), [Asset documents](spec/asset-documents.md) |
 | `tree` layout | Done | [Publishing](publishing.md) |
 | `storage` view | Done | [Storage view](spec/storage-view.md) |
+| `story` view: the scenarios of a version, published before its other assets | Done | [Story view](spec/story-view.md) |
 | S3-compatible stores | Done | [Publishing](publishing.md#s3-compatible-buckets) |
 | WebAssembly core, compared with the native build in continuous integration | Done | |
 | Lazy evaluator as a library | Done | [Architecture](architecture.md) |

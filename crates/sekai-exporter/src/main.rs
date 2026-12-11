@@ -183,8 +183,11 @@ commands:
       region as --check does, and updates the ones that changed, one after
       another. With a bucket, each update works in <output>/<region>, which is
       removed after it, and its metrics go to <output>/<region>.metrics.jsonl.
-      A region whose update fails is looked at again after twice the interval,
-      twice that after another failure, and so on up to a day. --watch cannot
+      A region whose current version cannot be looked up, as while the game is
+      down for maintenance, is looked at again every interval, since a lookup
+      downloads nothing. A region whose update fails is looked at again after
+      twice the interval, twice that after another failure, and so on up to a
+      day, since each update downloads again what it needs. --watch cannot
       be combined with --check, --force, --verify, --rebuild-tables,
       --republish or --only.
   gc <output> [--config <file>] [--secrets <dir>] [--grace <duration>]

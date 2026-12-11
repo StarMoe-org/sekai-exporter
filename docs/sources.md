@@ -72,6 +72,14 @@ A region can also name its client package in a `package` entry, which `update --
 
 The player data holds many sprites that the client shows without loading them by path, such as the default frames of honors. The sprite is the loose class of a client package: a sprite that no container path names is an asset all the same, named `player/loose/Sprite/<sprite name>`. The client also loads materials by path, and the textures a material uses are often named by no container path of their own, such as the cross shadow under the characters of a live. A texture (`Texture2D`, `Cubemap`, `Texture2DArray` or `Texture3D`) that no container path names is therefore an asset as well when a material of the same bundle that a container path names refers to it, named `player/loose/<class>/<texture name>`, for example `player/loose/Texture2D/shadow`. Objects that share a name are told apart by the [naming rules](architecture.md#identity), by their path IDs and serialized files.
 
+A region can also have a `story` entry, which gives it the [story view](spec/story-view.md): `update` publishes the assets of the bundles that hold its scenarios first, at `<region>/story`, and then the whole version.
+
+```json
+"story": {}
+```
+
+With `"only"`, a list of bundle name prefixes such as `["character/member/", "event_story/"]`, the view holds the bundles whose names start with one of them, with the bundles they depend on; without it, the bundles in which the `episode` form looks for scenarios. A list that is empty or holds an empty prefix is an error. An exporter older than the entry refuses a configuration that has it, so give a region a story view only once the exporter that reads the configuration knows it.
+
 ## Version discovery
 
 The candidates for the client identity are the configuration (which gives application version, application hash, asset version and asset hash), the external feed of current versions, and the client identity of the last complete run; for one application version, the configuration alone. They are tried with the newest application version first, and the first that the region's version endpoint confirms is adopted. With `force`, the configuration is the only candidate.

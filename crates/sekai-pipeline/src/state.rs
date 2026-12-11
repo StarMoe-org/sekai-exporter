@@ -384,6 +384,27 @@ impl RegionState {
         Ok(Some((state, root)))
     }
 
+    /// The bundles of the state of `region` that `files` keep, read on up to `threads` threads
+    /// without the rest of the state, or none when they keep no state.
+    pub fn read_bundles(
+        files: &dyn StateFiles,
+        region: &str,
+        threads: usize,
+    ) -> io::Result<Vec<BundleState>> {
+        let Some(bytes) = files.read(&root_file(region))? else {
+            return Ok(Vec::new());
+        };
+        let root: Root = serde_json::from_slice(&bytes)
+            .map_err(|e| invalid(format!("the state of {region}: {e}")))?;
+        if root.format != "region-state" || root.version != VERSION {
+            return Err(invalid(format!(
+                "the state of {region} is {} version {}",
+                root.format, root.version
+            )));
+        }
+        read_table(files, &root.bundles, threads)
+    }
+
     /// Writes the state to `files` as the state of `region`: the chunks that `previous` does not
     /// name, on up to `threads` threads, and then the root.
     pub fn write(
@@ -575,6 +596,20 @@ mod tests {
         let (read, _) = RegionState::read(&files, "jp", 4).unwrap().unwrap();
         assert_eq!(read, written);
         assert!(RegionState::read(&files, "tw", 4).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_bundles_of_a_state_read_back_without_the_rest() {
+        let files = MemoryFiles::default();
+        let written = state(3000);
+        written.write(&files, "jp", None, 4).unwrap();
+        let bundles = RegionState::read_bundles(&files, "jp", 4).unwrap();
+        assert_eq!(bundles, written.bundles);
+        assert!(
+            RegionState::read_bundles(&files, "tw", 4)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

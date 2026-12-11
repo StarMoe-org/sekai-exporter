@@ -49,6 +49,17 @@ The consistency this gives is bounded as follows. Each file is replaced atomical
 
 The `client` view holds the assets of a client package, which the client loads from the package instead of downloading them: from its player data, images, fonts and the prefabs of the interface it shows around the scenes of a story; from its streaming assets, cue sheets such as the sounds of its menus and the music of its title screen, and the Unity bundles it ships, such as fonts and the downloaded bundles it holds ahead of a download. `update --client` publishes it in the canonical layout with a pointer at `<region>/client`, under the version the [package](sources.md#region-configuration) names, and keeps its state under `<region>-client`, apart from that of the region's assets.
 
+## The story view
+
+A region whose configuration has a `story` entry ([Sources](sources.md#region-configuration)) also has the [story view](spec/story-view.md): the assets of the bundles that hold its scenarios, with the episodes built from them, published with a pointer at `<region>/story` before the canonical and storage views of the version. Converting a large version can take more than an hour, mostly for costumes and music videos, while its scenarios are a few files; with the story view a reader has them as soon as those files are converted.
+
+`update` of such a region updates the story view and then the assets, both while it holds the site once and with one upload journal:
+
+1. The story view is an update of its own, with the state `<region>-story` and the last version `versions/<region>-story.json`. It fetches and evaluates only the selected bundles, with every converter, builds their episodes and publishes the view. It records the bundles it fetched in the catalog under the region, as the update of the assets does, so each knows the files of the bundles the other fetched, and it also reads which files the bundles hold from the state of the region's assets, so a machine with an empty catalog does not fetch bundles to learn them.
+2. The update of the assets is the one of a region without a story view. Units whose bundles the story view evaluated take its records, so their bundles are neither fetched nor converted again.
+
+The story view keeps its own pointer, version history and state, and the pointers, histories, state and last version of the assets are those of an update without it: a pointer of the story view at a version only means that its own files are that version's. A failure of the story view is printed and leaves the update of the assets to run; `update` then exits with 1. An update of the assets that stops after the story view leaves the view at the new version and the assets at the last one, and the next run updates only the assets. `update --check` prints a line for the story view too. A selection (`--only`) and `update --client` publish no story view.
+
 ## The publication protocol
 
 1. A version is published only when its run completed without a run failure: a failed download, a failed write or a crash. Asset errors do not stop publication; they are listed with the version.
@@ -101,7 +112,7 @@ One run at a time writes the state and the pointers of a bucket. A run of `updat
 
 | File | Content |
 |---|---|
-| `versions/<region>.json` | The identity of the last version, with the identity of the evaluation that gave its assets under `evaluation`, by part (`unit`, `form <name>`, `table <name>`). `update` and `update --check` compare with it, and a record without `evaluation` counts as evaluated differently |
+| `versions/<region>.json` | The identity of the last version, with the identity of the evaluation that gave its assets under `evaluation`, by part (`unit`, `form <name>`, `table <name>`, and `story` for a story view). `update` and `update --check` compare with it, and a record without `evaluation` counts as evaluated differently. The [client view](#the-client-view) and the [story view](#the-story-view) of a region have their own, under `<region>-client` and `<region>-story`, as they have their own root and chunks |
 | `regions/<region>.json` | The root of the state of the region, which names its chunks |
 | `chunks/<aa>/<sha256>.json.gz` | The chunks of the states of every region: the bundles of the last version with their content and the files they hold, its units with their keys, the names its assets claim and which unit owns each, the assets built from tables with what each read, and the revision of each view's publication |
 | `records/packs/<sha256>.json.gz` | Record packs, which records of every region go to: what a unit gave, under the key of its bundles' content and the evaluation, for any region whose unit has the same key, and the object a derivation made, with its size |
@@ -121,10 +132,11 @@ A version with the same content and evaluation is published again when the point
 
 ## Watching regions
 
-`update --watch <interval>` looks up the current version of each region every interval, as `--check` does, and updates the regions whose version changed, one after another. A region that fails is looked at again later, at a pace set by what failed:
+`update --watch <interval>` looks up the current version of each region every interval, as `--check` does, and updates the regions whose version changed, one after another. It looks up the version of a region once for its assets and its [story view](#the-story-view), and updates the story view first, while it holds the site for the update of the region. A region that fails is looked at again later, at a pace set by what failed:
 
 - A lookup that fails downloads nothing, as when the version endpoint of the game answers 503 during maintenance, or 426 because the application version that the configuration and the feed give is too old ([Version discovery](sources.md#version-discovery)). The region is looked at again in the next round, every interval, until the lookup succeeds.
 - An update that fails or does not complete has to download again what it needs, which can be tens of gigabytes. The region waits twice the interval, twice that after another failed update, and so on up to a day. A lookup that fails in between neither adds to the count nor resets it; only a region found at its current version starts the count again.
+- The update of a story view that fails or does not complete waits in the same way, with a count of its own, while its region is looked at and its assets are updated as before, so a story view that keeps failing never holds back the assets.
 
 The count is kept in the process only, so a watch that restarts looks at every region right away.
 

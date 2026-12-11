@@ -9,7 +9,7 @@ use sekai_catalog::MemoryHoldings;
 
 use super::journal::journaled;
 use super::site::Site;
-use super::{Options, Run, configuration, export_version, look, region_of};
+use super::{Options, Run, configuration, export_version, look_all, region_of, update_story};
 use crate::bucket::Bucket;
 use crate::monitor::Monitor;
 
@@ -18,7 +18,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(86_400);
 
 /// Looks at each region of `options` every `interval`, and updates the ones whose version
 /// changed, one after another. Returns only when the configuration or its bucket cannot be
-/// opened; a region that fails is looked at again later, as [`Watched::after`] says.
+/// opened; a region that fails is looked at again later, as [`Watched::after`] says, and a
+/// story view that fails is updated again later, as [`Watched::after_story`] says.
 pub(super) fn watch(options: &Options, interval: Duration) -> Result<bool, lexopt::Error> {
     let config = configuration(options)?;
     let bucket = Bucket::open(&config, options.secrets.as_deref())?;
@@ -43,8 +44,11 @@ pub(super) fn watch(options: &Options, interval: Duration) -> Result<bool, lexop
     loop {
         let round = Instant::now();
         for watched in regions.iter_mut().filter(|watched| watched.due <= round) {
-            let kept = keep(options, watched.region, &config, &site);
-            watched.after(kept, interval, Instant::now());
+            let story_due = watched.story_due <= round;
+            let kept = keep(options, watched.region, &config, &site, story_due);
+            let now = Instant::now();
+            watched.after(kept.region, interval, now);
+            watched.after_story(kept.story, interval, now);
         }
         thread::sleep(interval.saturating_sub(round.elapsed()));
     }
@@ -62,13 +66,23 @@ enum Failure {
     Update(String),
 }
 
-/// Brings `region` up to its current version at `site` when it changed.
+/// What keeping a region up to date gave.
+struct Kept {
+    /// What became of the region: of the update of its assets, or of the lookup of its version.
+    region: Result<(), Failure>,
+    /// Whether the update of its story view completed, when there was one.
+    story: Option<bool>,
+}
+
+/// Brings `region` up to its current version at `site` when it changed, and its story view
+/// when it has one and `story_due`: the current version is looked up once and compared with the
+/// last one of each.
 ///
 /// With a bucket, the update works in `<output>/<region>`, which is emptied before and after it
 /// but for what [`KEPT`] names, so that nothing else builds up from one update to the next, and
 /// each bundle leaves it as soon as the evaluation is done with it. The metrics of the last
 /// update of the region are kept in `<output>/<region>.metrics.jsonl`.
-fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Result<(), Failure> {
+fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>, story_due: bool) -> Kept {
     let scratch = matches!(site, Site::Bucket(_));
     let work = if scratch {
         options.output.join(region)
@@ -80,22 +94,84 @@ fn keep(options: &Options, region: &str, config: &str, site: &Site<'_>) -> Resul
         region,
         work: &work,
         scratch,
+        story: None,
     };
-    let looked = look(&run, config, site).map_err(Failure::Look)?;
-    let Some(change) = looked.change else {
-        return Ok(());
+    let looked_up = |failure| Kept {
+        region: Err(Failure::Look(failure)),
+        story: None,
     };
-    println!("{} {} {change}", run.state_key(), looked.version);
-    match update(&run, config, site) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(Failure::Update("the update did not complete".to_owned())),
-        Err(e) => Err(Failure::Update(e)),
+    let configured = region_of(&run, config).and_then(|region| run.story_of(&region));
+    let prefixes = match configured {
+        Ok(prefixes) => prefixes.filter(|_| story_due),
+        Err(e) => return looked_up(e),
+    };
+    let story_view = prefixes.as_deref().map(|prefixes| run.of_story(prefixes));
+    let runs: Vec<&Run<'_>> = std::iter::once(&run).chain(story_view.as_ref()).collect();
+    let looked = match look_all(&runs, config, site) {
+        Ok(looked) => looked,
+        Err(e) => return looked_up(e),
+    };
+    let mut assets = false;
+    let mut story = None;
+    for (changed, looked) in runs.iter().zip(looked) {
+        let Some(change) = looked.change else {
+            continue;
+        };
+        println!("{} {} {change}", changed.state_key(), looked.version);
+        if changed.story.is_some() {
+            story = Some(*changed);
+        } else {
+            assets = true;
+        }
+    }
+    if !assets && story.is_none() {
+        return Kept {
+            region: Ok(()),
+            story: None,
+        };
+    }
+    let incomplete = || Failure::Update("the update did not complete".to_owned());
+    match update(&run, story, assets, config, site) {
+        Ok(updated) => Kept {
+            region: match updated.assets {
+                Some(false) => Err(incomplete()),
+                Some(true) | None => Ok(()),
+            },
+            story: updated.story,
+        },
+        // The failure is the region's when its assets were to be updated, else the story view's.
+        Err(e) if assets => Kept {
+            region: Err(Failure::Update(e)),
+            story: None,
+        },
+        Err(e) => {
+            eprintln!("{}: {e}", story.map_or_else(String::new, Run::state_key));
+            Kept {
+                region: Ok(()),
+                story: Some(false),
+            }
+        }
     }
 }
 
-/// Updates the region of `run` at `site` to its current version, as [`keep`] says, and returns
-/// whether the update completed.
-fn update(run: &Run<'_>, config: &str, site: &Site<'_>) -> Result<bool, String> {
+/// What an update of a region did: whether the update of its assets, and that of its story view,
+/// completed, when there was one.
+#[derive(Debug, Default)]
+struct Updated {
+    assets: Option<bool>,
+    story: Option<bool>,
+}
+
+/// Updates at `site` the story view of `story` when it is given and then, when `assets`, the
+/// assets of the region of `run`, as [`keep`] says, both while the site is held once. A failure
+/// of the story view does not stop the update of the assets.
+fn update(
+    run: &Run<'_>,
+    story: Option<&Run<'_>>,
+    assets: bool,
+    config: &str,
+    site: &Site<'_>,
+) -> Result<Updated, String> {
     let (options, region, work, scratch) = (run.options, run.region, run.work, run.scratch);
     let emptied = |e: io::Error| format!("{}: {e}", work.display());
     if scratch {
@@ -104,21 +180,33 @@ fn update(run: &Run<'_>, config: &str, site: &Site<'_>) -> Result<bool, String> 
         fs::create_dir_all(work).map_err(emptied)?;
     }
     let metrics = options.output.join(format!("{region}.metrics.jsonl"));
-    let updated = site.while_held(&format!("watch {region}"), || {
+    let mut updated = Updated::default();
+    let held = site.while_held(&format!("watch {region}"), || {
         Monitor::watch(&metrics, |monitor| {
-            let region = region_of(run, config)?;
             let requests = site.requests(options.threads);
+            // The journal is closed only once both are at their current version.
             journaled(site, MemoryHoldings::default(), requests, |journal| {
-                export_version(run, region, site, journal, monitor)
-                    .map(|outcome| outcome.succeeded())
+                if let Some(story) = story {
+                    let region = region_of(story, config)?;
+                    let completed = update_story(story, region, site, journal, monitor);
+                    updated.story = Some(completed);
+                }
+                if assets {
+                    let region = region_of(run, config)?;
+                    let outcome = export_version(run, region, site, journal, monitor)?;
+                    updated.assets = Some(outcome.succeeded());
+                }
+                let completed = updated.assets != Some(false) && updated.story != Some(false);
+                Ok::<_, lexopt::Error>(completed)
             })
         })
     });
     if scratch {
         empty(work, options.client).map_err(emptied)?;
     }
-    let updated = updated?.map_err(|e| format!("{}: {e}", metrics.display()))?;
-    updated.map_err(|e| e.to_string())
+    let held = held?.map_err(|e| format!("{}: {e}", metrics.display()))?;
+    held.map_err(|e| e.to_string())?;
+    Ok(updated)
 }
 
 /// What the work directory of a watching update with a bucket keeps from one update to the next:
@@ -191,14 +279,21 @@ struct Watched<'o> {
     /// that fails in between neither counts nor resets it.
     failures: u32,
     due: Instant,
+    /// How many updates of the story view of the region failed since one last completed.
+    story_failures: u32,
+    /// When the story view is updated next, if it changed.
+    story_due: Instant,
 }
 
 impl<'o> Watched<'o> {
     fn new(region: &'o str) -> Self {
+        let now = Instant::now();
         Self {
             region,
             failures: 0,
-            due: Instant::now(),
+            due: now,
+            story_failures: 0,
+            story_due: now,
         }
     }
 
@@ -224,8 +319,7 @@ impl<'o> Watched<'o> {
             }
             Err(Failure::Update(failure)) => {
                 self.failures += 1;
-                let doubled = interval.saturating_mul(1 << self.failures.min(16));
-                let wait = doubled.min(LONGEST_WAIT);
+                let wait = doubled(interval, self.failures);
                 self.due = now + wait;
                 eprintln!(
                     "{}: {failure}; looking again in {} s",
@@ -235,6 +329,38 @@ impl<'o> Watched<'o> {
             }
         }
     }
+
+    /// Takes whether the update of the story view of the region completed at `now`, when there
+    /// was one. After updates of it that failed in a row, the story view waits as the region
+    /// does after failed updates, while the region itself is looked at as [`Watched::after`]
+    /// says: a story view that keeps failing never holds back the assets of its region.
+    fn after_story(&mut self, completed: Option<bool>, interval: Duration, now: Instant) {
+        match completed {
+            None => {}
+            Some(true) => {
+                self.story_failures = 0;
+                self.story_due = now;
+            }
+            Some(false) => {
+                self.story_failures += 1;
+                let wait = doubled(interval, self.story_failures);
+                self.story_due = now + wait;
+                eprintln!(
+                    "{}-story: the update of the story view did not complete; trying again in {} s",
+                    self.region,
+                    wait.as_secs()
+                );
+            }
+        }
+    }
+}
+
+/// How long to wait after `failures` updates that failed in a row: `interval` doubled once for
+/// each of them, up to a day.
+fn doubled(interval: Duration, failures: u32) -> Duration {
+    interval
+        .saturating_mul(1 << failures.min(16))
+        .min(LONGEST_WAIT)
 }
 
 #[cfg(test)]
@@ -398,6 +524,16 @@ mod tests {
 
     impl Local {
         fn new(name: &str, files: &[(&str, &[u8])]) -> Self {
+            Self::with_story(name, files, None)
+        }
+
+        /// A scratch directory as [`Local::new`] gives it, whose region has the story view
+        /// `story` when it is given.
+        fn with_story(
+            name: &str,
+            files: &[(&str, &[u8])],
+            story: Option<serde_json::Value>,
+        ) -> Self {
             let root = std::env::temp_dir().join(format!("sekai-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let source = root.join("source");
@@ -405,9 +541,12 @@ mod tests {
             for (file, bytes) in files {
                 fs::write(source.join(file), bytes).unwrap();
             }
-            let config = serde_json::json!({
+            let mut config = serde_json::json!({
                 "regions": { "local": { "kind": "dir", "directory": source } }
             });
+            if let Some(story) = story {
+                config["regions"]["local"]["story"] = story;
+            }
             let output = root.join("output");
             let args: [&OsStr; 4] = [
                 "local".as_ref(),
@@ -424,8 +563,13 @@ mod tests {
         }
 
         fn keep(&self) -> Result<(), Failure> {
+            self.keep_story(true).region
+        }
+
+        /// Keeps the region up to date, and its story view when `story_due`.
+        fn keep_story(&self, story_due: bool) -> Kept {
             let site = Site::local(&self.options.output);
-            keep(&self.options, "local", &self.config, &site)
+            keep(&self.options, "local", &self.config, &site, story_due)
         }
     }
 
@@ -433,6 +577,63 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn a_story_view_that_fails_waits_on_its_own_and_leaves_the_region_due() {
+        let mut watched = Watched::new("jp");
+        let now = Instant::now();
+        let minute = Duration::from_secs(60);
+        for wait in [minute * 2, minute * 4, minute * 8] {
+            watched.after(Ok(()), minute, now);
+            watched.after_story(Some(false), minute, now);
+            assert_eq!(watched.due, now);
+            assert_eq!(watched.story_due - now, wait);
+        }
+        // A round without an update of the story view leaves its count as it was.
+        watched.after_story(None, minute, now);
+        assert_eq!(
+            (watched.story_failures, watched.story_due - now),
+            (3, minute * 8)
+        );
+        watched.after_story(Some(true), minute, now);
+        assert_eq!((watched.story_failures, watched.story_due), (0, now));
+    }
+
+    /// A bundle of the fixtures of `sekai-unity`.
+    fn fixture(name: &str) -> Vec<u8> {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sekai-unity/tests/fixtures");
+        fs::read(fixtures.join("lzma").join(name)).unwrap()
+    }
+
+    #[test]
+    fn a_story_view_that_fails_leaves_the_region_to_its_update() {
+        let (data, scene) = (fixture("fixture_data"), fixture("fixture_scene"));
+        let files: [(&str, &[u8]); 2] = [("data", &data), ("scene", &scene)];
+        let story = serde_json::json!({ "only": ["data"] });
+        let local = Local::with_story("watch-story", &files, Some(story));
+        // A file where the pointers of the story view go keeps it from being published.
+        let blocked = local.options.output.join("published/local/story");
+        fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+        fs::write(&blocked, b"").unwrap();
+        let kept = local.keep_story(true);
+        assert!(kept.region.is_ok(), "{:?}", kept.region);
+        assert_eq!(kept.story, Some(false));
+        let canonical = local
+            .options
+            .output
+            .join("published/local/canonical/current.json");
+        assert!(canonical.exists());
+
+        // While the story view is not due, only the region is looked at.
+        fs::remove_file(&blocked).unwrap();
+        let waiting = local.keep_story(false);
+        assert!(waiting.region.is_ok(), "{:?}", waiting.region);
+        assert_eq!(waiting.story, None);
+        let updated = local.keep_story(true);
+        assert!(updated.region.is_ok(), "{:?}", updated.region);
+        assert_eq!(updated.story, Some(true));
+        assert!(blocked.join("current.json").exists());
     }
 
     #[test]

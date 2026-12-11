@@ -130,6 +130,16 @@ pub struct Package {
     pub script_table: Option<PathBuf>,
 }
 
+/// The story view of a region, which `update` publishes before the other views of its assets.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Story {
+    /// The prefixes of the names of the bundles whose assets the view holds, with the bundles
+    /// they depend on. Without them, the exporter chooses the bundles that hold the scenarios.
+    #[serde(default)]
+    pub only: Option<Vec<String>>,
+}
+
 /// One region of the configuration.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -174,6 +184,9 @@ pub struct Region {
     /// The client package of the region.
     #[serde(default)]
     pub package: Option<Package>,
+    /// The story view of the region, when it has one.
+    #[serde(default)]
+    pub story: Option<Story>,
 }
 
 impl Region {
@@ -255,6 +268,21 @@ mod tests {
     fn an_unknown_entry_is_an_error() {
         let config = CONFIG.replace("\"platform\"", "\"plaform\"");
         assert_eq!(Region::load("a", &config).unwrap_err().code, "config");
+    }
+
+    #[test]
+    fn a_story_view_is_read_with_its_bundles_or_without_them() {
+        assert_eq!(Region::load("a", CONFIG).unwrap().story, None);
+        let with = |story: &str| {
+            CONFIG.replace(r#""platform""#, &format!(r#""story": {story}, "platform""#))
+        };
+        let chosen = Region::load("a", &with("{}")).unwrap().story;
+        assert_eq!(chosen, Some(Story::default()));
+        let given = Region::load("a", &with(r#"{"only": ["x/", "y/"]}"#)).unwrap();
+        let only = given.story.unwrap().only.unwrap();
+        assert_eq!(only, ["x/", "y/"]);
+        let unknown = Region::load("a", &with(r#"{"onyl": []}"#));
+        assert_eq!(unknown.unwrap_err().code, "config");
     }
 
     #[test]

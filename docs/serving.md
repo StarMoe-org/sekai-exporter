@@ -14,6 +14,7 @@ A **view** is a path tree over the objects of a publication:
 |---|---|
 | `canonical` | The paths of the [publication](spec/publication.md): `<name>.asset.json`, `<name>.<extension>`, or `<name>/<role>.<extension>` |
 | `storage` | The paths of the [storage view](spec/storage-view.md) |
+| `story` | The paths of the publication, for the assets of the [story view](spec/story-view.md) |
 
 Each publication of a view writes a **path index** to the store and names it in the pointer of the view, `<region>/<view>/current.json`, under `paths`. The same pointer is also kept at `<region>/<view>/versions/<published version>.json`, so a version stays reachable after newer ones are published, for as long as its objects are kept.
 
@@ -30,6 +31,8 @@ A routes file says which URL paths name which views. Routes are tried in order, 
   "routes": [
     { "pattern": "/jp-storage/{path}", "region": "jp", "view": "storage" },
     { "pattern": "/storage/{region}/{path}", "view": "storage" },
+    { "pattern": "/story/{region}@{version}/{path}", "view": "story" },
+    { "pattern": "/story/{region}/{path}", "view": "story" },
     { "pattern": "/{region}@{version}/{path}", "view": "canonical" },
     { "pattern": "/{region}/{path}", "view": "canonical" }
   ],

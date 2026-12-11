@@ -58,6 +58,8 @@
 
 游戏数据表读取自该区服的 `tables` 来源。数据表记录不进入派生记录：`update` 按[数据表阶段](#数据表阶段)所述沿用这一阶段的资产，`export` 则每次运行都重新构建。
 
+有 [story 视图](spec/story-view.zh-CN.md)的区服接连更新两次：先是其资源包的一个选择，即含有剧本的那些资源包，有自己的状态；然后是整个版本。选择用全部转换器求值其单元，因此第二次更新取用它们的[单元记录](#流式求值)，只求值其余单元（[story 视图](publishing.zh-CN.md#story-视图)）。
+
 ## client 来源
 
 客户端安装包内的资产经过同一条管线。`--class-table` 指定一个含引擎类布局的 TPK 文件时，`sekai-exporter export` 读取 APK，或包含多个 APK 的 XAPK。`assets/bin/Data/` 下的文件，或其中 UnityFS 容器的条目，组成一个名为 `player` 的资源包。player data 分段存放的文件会先拼接。streaming assets 中的 cue sheet 组成名为 `streamingassets` 的资源包，streaming assets 中的每个 Unity 资源包以其自身名称成为一个资源包，详见[来源](sources.zh-CN.md#区服配置)。

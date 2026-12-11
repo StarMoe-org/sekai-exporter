@@ -46,6 +46,7 @@
 | `index` 布局与发布文档 | 已完成 | [发布文档](spec/publication.zh-CN.md)、[资产文档](spec/asset-documents.zh-CN.md) |
 | `tree` 布局 | 已完成 | [发布](publishing.zh-CN.md) |
 | `storage` 视图 | 已完成 | [storage 视图](spec/storage-view.zh-CN.md) |
+| `story` 视图：一个版本的剧本，先于其他资产发布 | 已完成 | [story 视图](spec/story-view.zh-CN.md) |
 | S3 兼容存储 | 已完成 | [发布](publishing.zh-CN.md#s3-兼容存储桶) |
 | WebAssembly 核心，持续集成中与原生构建比对 | 已完成 | |
 | 惰性求值器（作为库） | 已完成 | [架构](architecture.zh-CN.md) |

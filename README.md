@@ -97,6 +97,7 @@ A version of a region is published as **views**, path trees over one shared stor
 | `canonical` | Programs that need the whole asset | Each asset in its form, with its asset document |
 | `storage` | Sites and players that read files by path | The [storage view](docs/spec/storage-view.md): the path tree of the asset storage that the Moesekai site reads, with web formats |
 | `client` | Readers of what the client package holds | The assets the client loads from its package instead of downloading them |
+| `story` | Readers that need the scenarios of a new version before its other assets | The [story view](docs/spec/story-view.md): the assets of the bundles that hold the scenarios, with their episodes, published before the other views of a version |
 
 ```mermaid
 flowchart LR

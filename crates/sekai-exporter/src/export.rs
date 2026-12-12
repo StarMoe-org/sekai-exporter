@@ -187,6 +187,7 @@ fn story_data() -> Vec<Box<dyn Converter>> {
 fn costume() -> Vec<Box<dyn Converter>> {
     vec![
         Box::new(sekai_moesekai::costume::CostumeModel),
+        Box::new(sekai_moesekai::costume::CostumeOptionalTransform),
         Box::new(sekai_moesekai::costume::CostumeMotion),
     ]
 }
@@ -194,9 +195,10 @@ fn costume() -> Vec<Box<dyn Converter>> {
 #[cfg(not(feature = "costume"))]
 fn costume() -> Vec<Box<dyn Converter>> {
     use sekai_convert::roots::Absent;
-    use sekai_moesekai::roots::{costume_model, costume_motion};
+    use sekai_moesekai::roots::{costume_model, costume_motion, costume_optional_transform};
     vec![
         Absent::boxed("costume-model", costume_model),
+        Absent::boxed("costume-optional-transform", costume_optional_transform),
         Absent::boxed("costume-motion", costume_motion),
     ]
 }

@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 pub const ROLE_FORMAT: &str = "costume-role";
 /// The value of the `format` key of a costume.
 pub const COSTUME_FORMAT: &str = "costume";
-/// The version of both document formats.
+/// The value of the `format` key of a head accessory's per-face transform document.
+pub const OPTIONAL_TRANSFORM_FORMAT: &str = "costume-optional-transform";
+/// The version of the `costume-role`, `costume` and `costume-optional-transform` document formats.
 pub const VERSION: u32 = 1;
 
 /// One role: a character in a unit, the parts it can wear and the motions it plays.
@@ -232,6 +234,56 @@ pub struct LookModels {
     pub accessory: Option<PartModel>,
 }
 
+/// The per-face local transform overrides of a head accessory (`head_optional`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionalTransformDocument {
+    /// Always [`OPTIONAL_TRANSFORM_FORMAT`].
+    pub format: String,
+    /// The version of the document format.
+    pub version: u32,
+    /// The `CharacterAccessoryTransformController` components with non-empty transform tables, in
+    /// depth-first game-object order and `m_Component` order.
+    pub controllers: Vec<AccessoryTransformController>,
+}
+
+impl OptionalTransformDocument {
+    /// The bytes of the document.
+    pub fn to_bytes(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(self)
+    }
+
+    /// Reads a document.
+    pub fn from_bytes(bytes: &[u8]) -> serde_json::Result<Self> {
+        serde_json::from_slice(bytes)
+    }
+}
+
+/// One `CharacterAccessoryTransformController` of a head accessory prefab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessoryTransformController {
+    /// The path of its game object, as component documents write it (`""` for the prefab root).
+    pub node: String,
+    /// Whether `m_Enabled` is not 0 (or absent).
+    pub enabled: bool,
+    /// `faceId` (for example `"01/0001"`) to the local transform stored in
+    /// `CharacterAccessoryTransformData`, ordered by `faceId`.
+    pub transforms: BTreeMap<String, AccessoryTransform>,
+}
+
+/// The Unity local transform stored in `Sekai.Core.AccessoryTransform`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessoryTransform {
+    /// `localPosition` in Unity's left-handed coordinates.
+    pub pos: [f32; 3],
+    /// Euler angles in degrees for `localRotation` (`Quaternion.Euler(rot.x, rot.y, rot.z)`).
+    pub rot: [f32; 3],
+    /// `localScale` magnitudes.
+    pub scale: [f32; 3],
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,6 +416,35 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&model).unwrap(),
             r#"{"asset":"a","colors":{"color":"a_C"}}"#
+        );
+    }
+
+    #[test]
+    fn an_optional_transform_document_round_trips() {
+        let document = OptionalTransformDocument {
+            format: OPTIONAL_TRANSFORM_FORMAT.to_owned(),
+            version: VERSION,
+            controllers: vec![AccessoryTransformController {
+                node: String::new(),
+                enabled: true,
+                transforms: BTreeMap::from([(
+                    "01/0001".to_owned(),
+                    AccessoryTransform {
+                        pos: [0.0, 0.01, -0.02],
+                        rot: [1.5, 0.0, 0.0],
+                        scale: [1.0, 1.0, 1.0],
+                    },
+                )]),
+            }],
+        };
+        let bytes = document.to_bytes().unwrap();
+        assert_eq!(
+            String::from_utf8(bytes.clone()).unwrap(),
+            r#"{"format":"costume-optional-transform","version":1,"controllers":[{"node":"","enabled":true,"transforms":{"01/0001":{"pos":[0.0,0.01,-0.02],"rot":[1.5,0.0,0.0],"scale":[1.0,1.0,1.0]}}}]}"#
+        );
+        assert_eq!(
+            OptionalTransformDocument::from_bytes(&bytes).unwrap(),
+            document
         );
     }
 }

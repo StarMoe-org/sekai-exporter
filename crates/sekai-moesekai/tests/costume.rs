@@ -1,4 +1,5 @@
-//! The `costume-model` and `costume-motion` forms on objects built in memory.
+//! The `costume-model`, `costume-optional-transform` and `costume-motion` forms on objects built
+//! in memory.
 
 #![cfg(feature = "costume")]
 
@@ -6,7 +7,7 @@ use sekai_convert::{
     Asset, Chunk, Content, Context, ConvertError, Converter, Object, ObjectId, ObjectIndex, PPtr,
     Value,
 };
-use sekai_moesekai::costume::{CostumeModel, CostumeMotion};
+use sekai_moesekai::costume::{CostumeModel, CostumeMotion, CostumeOptionalTransform};
 use sekai_moesekai::roots;
 use serde_json::{Value as Json, json};
 
@@ -1149,4 +1150,252 @@ fn roots_are_the_part_prefabs_and_the_costume_screen_motions() {
         "{motions}/costume_setting/01_00/motion_loop.anim"
     )));
     assert!(!motion(&format!("{motions}/live/01_00/motion_loop.anim")));
+
+    let optional =
+        |path: &str| roots::costume_optional_transform(&index(1), None, &[path.to_owned()]);
+    assert!(optional(&format!(
+        "{base}/character/head_optional/0019/a03/optional.prefab"
+    )));
+    assert!(optional(&format!(
+        "{base}/characterv2/head_optional/0019/a03/Optional.prefab"
+    )));
+    assert!(!optional(&format!(
+        "{base}/characterv2/body/21/0001/body.prefab"
+    )));
+    assert!(!optional(&format!(
+        "{base}/characterv2/face/01/0001/face.prefab"
+    )));
+    assert!(!roots::costume_optional_transform(
+        &index(4),
+        None,
+        &[format!("{base}/character/head_optional/1/optional.prefab")]
+    ));
+    // Naming order invariant: `costume-model` keeps the unsuffixed asset name on `optional.prefab`.
+    assert!(CostumeModel.name() < CostumeOptionalTransform.name());
+}
+
+fn accessory_transform_entry(pos: [f32; 3], rot: [f32; 3], scale: [f32; 3]) -> Value {
+    s(vec![
+        ("pos", xyz(pos[0], pos[1], pos[2])),
+        ("rot", xyz(rot[0], rot[1], rot[2])),
+        ("scale", xyz(scale[0], scale[1], scale[2])),
+    ])
+}
+
+fn accessory_controller(path_id: i64, owner: i64, enabled: bool, data_id: i64) -> Object {
+    object(
+        path_id,
+        114,
+        "MonoBehaviour",
+        Some("Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformController"),
+        s(vec![
+            ("m_GameObject", r(owner)),
+            ("m_Enabled", Value::Bool(enabled)),
+            ("_characterAccessoryTransformData", r(data_id)),
+            ("_faceId", text("")),
+        ]),
+    )
+}
+
+type TransformRow<'a> = (&'a str, [f32; 3], [f32; 3], [f32; 3]);
+
+fn accessory_data_serialized_dict(path_id: i64, entries: &[TransformRow<'_>]) -> Object {
+    let keys = entries.iter().map(|(k, _, _, _)| text(k)).collect();
+    let values = entries
+        .iter()
+        .map(|(_, pos, rot, scale)| accessory_transform_entry(*pos, *rot, *scale))
+        .collect();
+    object(
+        path_id,
+        114,
+        "MonoBehaviour",
+        Some("Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformData"),
+        s(vec![(
+            "_faceIdAccessoryTransformDict",
+            s(vec![("m_Keys", list(keys)), ("m_Values", list(values))]),
+        )]),
+    )
+}
+
+#[test]
+fn optional_transform_reads_root_and_child_controllers_deterministically() {
+    let bundle = Bundle(vec![
+        game_object(1, "optional", &[2, 3]),
+        transform(2, 1, [0.0, 0.0, 0.0], &[12]),
+        accessory_controller(3, 1, true, 4),
+        accessory_data_serialized_dict(
+            4,
+            &[
+                ("21/0002", [0.1, 0.2, 0.3], [1.0, 2.0, 3.0], [1.0, 1.0, 1.0]),
+                (
+                    "01/0001",
+                    [-0.05, 0.01, 0.0],
+                    [0.0, 5.0, 0.0],
+                    [1.1, 1.1, 1.1],
+                ),
+                // Duplicate key keeps the last entry.
+                (
+                    "21/0002",
+                    [0.0, 0.02, 0.0],
+                    [0.0, 0.0, 0.0],
+                    [1.0, 1.0, 1.0],
+                ),
+            ],
+        ),
+        game_object(11, "SubAcc", &[12, 13]),
+        transform(12, 11, [0.0, 0.0, 0.0], &[]),
+        accessory_controller(13, 11, false, 14),
+        object(
+            14,
+            114,
+            "MonoBehaviour",
+            Some("Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformData"),
+            s(vec![(
+                "_faceIdAccessoryTransformDict",
+                Value::Map(vec![(
+                    text("05/0001"),
+                    accessory_transform_entry([0.0, 0.03, 0.0], [0.0, 0.0, 0.0], [0.9, 0.9, 0.9]),
+                )]),
+            )]),
+        ),
+    ]);
+
+    let asset = CostumeOptionalTransform
+        .convert(id(1), &bundle)
+        .unwrap()
+        .expect("asset should be produced");
+    let bytes = file(&asset, "costume-optional-transform");
+    let doc: Json = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        doc,
+        json!({
+            "format": "costume-optional-transform",
+            "version": 1,
+            "controllers": [
+                {
+                    "node": "",
+                    "enabled": true,
+                    "transforms": {
+                        "01/0001": {
+                            "pos": [-0.05, 0.01, 0.0],
+                            "rot": [0.0, 5.0, 0.0],
+                            "scale": [1.1, 1.1, 1.1]
+                        },
+                        "21/0002": {
+                            "pos": [0.0, 0.02, 0.0],
+                            "rot": [0.0, 0.0, 0.0],
+                            "scale": [1.0, 1.0, 1.0]
+                        }
+                    }
+                },
+                {
+                    "node": "SubAcc",
+                    "enabled": false,
+                    "transforms": {
+                        "05/0001": {
+                            "pos": [0.0, 0.03, 0.0],
+                            "rot": [0.0, 0.0, 0.0],
+                            "scale": [0.9, 0.9, 0.9]
+                        }
+                    }
+                }
+            ]
+        })
+    );
+    // Repeated runs produce identical bytes.
+    let again = CostumeOptionalTransform
+        .convert(id(1), &bundle)
+        .unwrap()
+        .unwrap();
+    assert_eq!(file(&again, "costume-optional-transform"), bytes);
+}
+
+#[test]
+fn optional_transform_returns_none_without_entries() {
+    let no_controller = Bundle(vec![
+        game_object(1, "optional", &[2]),
+        transform(2, 1, [0.0, 0.0, 0.0], &[]),
+    ]);
+    assert!(
+        CostumeOptionalTransform
+            .convert(id(1), &no_controller)
+            .unwrap()
+            .is_none()
+    );
+
+    let null_data = Bundle(vec![
+        game_object(1, "optional", &[2, 3]),
+        transform(2, 1, [0.0, 0.0, 0.0], &[]),
+        accessory_controller(3, 1, true, 0),
+    ]);
+    assert!(
+        CostumeOptionalTransform
+            .convert(id(1), &null_data)
+            .unwrap()
+            .is_none()
+    );
+
+    let empty_dict = Bundle(vec![
+        game_object(1, "optional", &[2, 3]),
+        transform(2, 1, [0.0, 0.0, 0.0], &[]),
+        accessory_controller(3, 1, true, 4),
+        accessory_data_serialized_dict(4, &[]),
+    ]);
+    assert!(
+        CostumeOptionalTransform
+            .convert(id(1), &empty_dict)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn optional_transform_rejects_malformed_dicts_and_non_finite_values() {
+    let mismatched = Bundle(vec![
+        game_object(1, "optional", &[2, 3]),
+        transform(2, 1, [0.0, 0.0, 0.0], &[]),
+        accessory_controller(3, 1, true, 4),
+        object(
+            4,
+            114,
+            "MonoBehaviour",
+            Some("Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformData"),
+            s(vec![(
+                "_faceIdAccessoryTransformDict",
+                s(vec![
+                    ("m_Keys", list(vec![text("01/0001")])),
+                    ("m_Values", list(vec![])),
+                ]),
+            )]),
+        ),
+    ]);
+    assert_eq!(
+        CostumeOptionalTransform
+            .convert(id(1), &mismatched)
+            .unwrap_err()
+            .code,
+        "malformed"
+    );
+
+    let nan_value = Bundle(vec![
+        game_object(1, "optional", &[2, 3]),
+        transform(2, 1, [0.0, 0.0, 0.0], &[]),
+        accessory_controller(3, 1, true, 4),
+        accessory_data_serialized_dict(
+            4,
+            &[(
+                "01/0001",
+                [f32::NAN, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [1.0, 1.0, 1.0],
+            )],
+        ),
+    ]);
+    assert_eq!(
+        CostumeOptionalTransform
+            .convert(id(1), &nan_value)
+            .unwrap_err()
+            .code,
+        "malformed"
+    );
 }

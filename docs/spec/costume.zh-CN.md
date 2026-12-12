@@ -2,7 +2,7 @@
 
 [English](costume.md)
 
-游戏的 3D 服装界面为角色装配所用的部件，以及它在这些部件上播放的动作。转换器：`sekai-moesekai` 中的 `costume-model`、`costume-motion`、`costume-role` 与 `costume`（feature `costume`）。后两个是表转换器：它们由游戏数据表与该版本的资产构建，构建于各资源包的资产之后。
+游戏的 3D 服装界面为角色装配所用的部件、头部饰品按脸部模型的变换偏移，以及它在这些部件上播放的动作。转换器：`sekai-moesekai` 中的 `costume-model`、`costume-optional-transform`、`costume-motion`、`costume-role` 与 `costume`（feature `costume`）。后两个是表转换器：它们由游戏数据表与该版本的资产构建，构建于各资源包的资产之后。
 
 ## 1. 运行时
 
@@ -33,6 +33,27 @@ Moesekai 的 3D 服装查看器，以游戏服装界面的方式展示角色穿�
 | `AimConstraint`、`ParentConstraint`、`PositionConstraint`、`RotationConstraint` | — |
 
 部件的颜色变体贴图，其名称以 `_C`（颜色）、`_S`（阴影）与 `_H`（数值，按线性读取）结尾（不区分大小写：名称来自小写的容器路径，如 `tex_body_c`），是其自身资源包中[贴图形式](texture.zh-CN.md)的资产。它们替换部件材质中 `_MainTex`、`_ShadowTex` 与 `_ValueTex` 属性的贴图。
+
+### costume-optional-transform
+
+头部饰品（`head_optional`）按脸部模型区分的局部变换覆盖表，来自预制体上的 `Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformController` 及其引用的 `CharacterAccessoryTransformData`。预制体中没有任何含有效表项的控制器时不产出资产。由于该形式名称按字典序排在 `costume-model` 之后，`optional.prefab` 的 `costume-model` 资产保持原有的无后缀资产名 `<name>`，而本资产的资产名为 `<name>@costume-optional-transform`。
+
+| 角色 | 内容 |
+|---|---|
+| `costume-optional-transform` | JSON 文档，扩展名 `json` |
+
+| 键 | 值 |
+|---|---|
+| `format`、`version` | `"costume-optional-transform"` 与本文档格式的版本，1 |
+| `controllers` | 变换表非空的控制器列表，按其游戏对象的深度优先顺序以及同一对象上 `m_Component` 的顺序排列 |
+
+一个控制器：
+
+| 键 | 值 |
+|---|---|
+| `node` | 其游戏对象的路径，写法同[组件文档](component-documents.zh-CN.md)（预制体根为 `""`） |
+| `enabled` | `m_Enabled` 是否非 0（字段缺省时为 `true`） |
+| `transforms` | `faceId`（如 `"01/0001"`）→ `{ "pos": [x, y, z], "rot": [x, y, z], "scale": [x, y, z] }`，按 `faceId` 排序，保留 Unity 原始存储值（`localPosition`、`localRotation` 欧拉角（度）与 `localScale`） |
 
 ### costume-motion
 
@@ -127,6 +148,14 @@ Moesekai 的 3D 服装查看器，以游戏服装界面的方式展示角色穿�
 
 这些资源包中的其他预制体，以及预制体由其制作而来的导入模型文件（`.fbx`），都不是根。模型文件与组件文档依照各自页面所述从根读取，二者除资产以外的结果也分别依照两页所述。
 
+### costume-optional-transform
+
+根是一个 `GameObject`，其容器路径（比较时不区分大小写）形式为 `…/live_pv/model/character/head_optional/…/optional.prefab` 或 `…/live_pv/model/characterv2/head_optional/…/optional.prefab`。
+
+转换器按深度优先遍历预制体的 `GameObject` 层级（包含未激活对象），检查每个脚本为 `Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformController` 的 `MonoBehaviour`。当 `_characterAccessoryTransformData` 解析到目标对象时，读取其 `_faceIdAccessoryTransformDict`（支持含平行数组 `m_Keys` 与 `m_Values` 的 `SerializedDictionary` 结构，或 `(key, value)` 对构成的映射）填入 `transforms`，每个 `AccessoryTransform` 读取有限的 `Vector3` 字段 `pos`、`rot` 与 `scale`。若存在重复键，保留最后一项，与 Unity 字典反序列化行为一致。若没有任何控制器产出非空变换表，该根不产出资产（`Ok(None)`）。
+
+**资产以外的结果：** 变换字典结构异常（`m_Keys` 与 `m_Values` 长度不一致、向量分量缺失或非有限浮点数、字段类型错误）以 `malformed` 失败；非空引用指向缺失对象时以 `missing_object` 失败。
+
 ### costume-motion
 
 根是一个 `AnimationClip`，其容器路径（比较时不区分大小写）形式为 `…/character/motion/costume_setting/…/<name>.anim`。其除资产以外的结果，依照[clip 文档](clip-documents.zh-CN.md)。
@@ -172,4 +201,4 @@ Moesekai 的 3D 服装查看器，以游戏服装界面的方式展示角色穿�
 
 ## 6. 版本
 
-`costume-model`：版本 2，对应[模型文件](model.zh-CN.md)的版本 2。`costume-motion`、`costume-role` 与 `costume`：版本 1。上述任何内容的改动，或其所用格式的改动，都会改变版本。
+`costume-model`：版本 2，对应[模型文件](model.zh-CN.md)的版本 2。`costume-optional-transform`、`costume-motion`、`costume-role` 与 `costume`：版本 1。上述任何内容的改动，或其所用格式的改动，都会改变版本。

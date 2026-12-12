@@ -2,7 +2,7 @@
 
 [中文](costume.zh-CN.md)
 
-The parts the game's 3D costume screen assembles a character from, and the motions it plays on them. Converters: `costume-model`, `costume-motion`, `costume-role` and `costume` in `sekai-moesekai` (feature `costume`). The last two are table converters: they are built from game data tables and from the assets of the version, after the assets of the bundles.
+The parts the game's 3D costume screen assembles a character from, the per-face transform overrides of head accessories, and the motions it plays on them. Converters: `costume-model`, `costume-optional-transform`, `costume-motion`, `costume-role` and `costume` in `sekai-moesekai` (feature `costume`). The last two are table converters: they are built from game data tables and from the assets of the version, after the assets of the bundles.
 
 ## 1. Runtime
 
@@ -33,6 +33,27 @@ The component document lists the components of these classes:
 | `AimConstraint`, `ParentConstraint`, `PositionConstraint`, `RotationConstraint` | — |
 
 The colour-variation textures of a part, whose names end in `_C` (colour), `_S` (shadow) and `_H` (value, read as linear), in any case (the names come from lower-case container paths: `tex_body_c`), are assets of the [texture form](texture.md) in their own bundles. They replace the textures of the `_MainTex`, `_ShadowTex` and `_ValueTex` properties of the part's materials.
+
+### costume-optional-transform
+
+The per-face local transform overrides of a head accessory (`head_optional`), stored in `Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformController` and its referenced `CharacterAccessoryTransformData`. Absent when the prefab has no controller with at least one transform entry. Because its form name sorts after `costume-model`, the `costume-model` asset of `optional.prefab` keeps its unsuffixed asset name `<name>`, and this asset is named `<name>@costume-optional-transform`.
+
+| Role | Content |
+|---|---|
+| `costume-optional-transform` | A JSON document, extension `json` |
+
+| Key | Value |
+|---|---|
+| `format`, `version` | `"costume-optional-transform"` and the version of this document format, 1 |
+| `controllers` | The controllers with non-empty transform tables, by the depth-first order of their game objects and the order of `m_Component` |
+
+A controller:
+
+| Key | Value |
+|---|---|
+| `node` | The path of its game object, as [component documents](component-documents.md) write it (`""` for the prefab root) |
+| `enabled` | Whether `m_Enabled` is not 0 (or absent) |
+| `transforms` | `faceId` (e.g. `"01/0001"`) → `{ "pos": [x, y, z], "rot": [x, y, z], "scale": [x, y, z] }`, ordered by `faceId`, as Unity stores them (`localPosition`, Euler degrees for `localRotation`, and `localScale`) |
 
 ### costume-motion
 
@@ -127,6 +148,14 @@ The root is a `GameObject` with a container path, compared without regard to cas
 
 Other prefabs of these bundles, and the imported model files (`.fbx`) the prefabs are made from, are not roots. The model file and the component document are read from the root as their pages describe, and their outcomes other than an asset are those of the two pages.
 
+### costume-optional-transform
+
+The root is a `GameObject` with a container path, compared without regard to case, of the form `…/live_pv/model/character/head_optional/…/optional.prefab` or `…/live_pv/model/characterv2/head_optional/…/optional.prefab`.
+
+The converter walks the prefab's `GameObject` hierarchy depth first (including inactive objects) and inspects every `MonoBehaviour` whose script is `Assembly-CSharp/Sekai.Core.CharacterAccessoryTransformController`. When `_characterAccessoryTransformData` resolves to an object, its `_faceIdAccessoryTransformDict` (either a `SerializedDictionary` structure with parallel `m_Keys` and `m_Values` arrays or a map of `(key, value)` pairs) is read into `transforms`, with each `AccessoryTransform` reading its finite `Vector3` fields `pos`, `rot` and `scale`. Duplicate keys keep the last entry, matching Unity's dictionary deserialization. When no controller yields a non-empty table, the root produces no asset (`Ok(None)`).
+
+**Outcomes other than an asset:** a malformed transform dictionary (mismatched `m_Keys` and `m_Values` lengths, missing or non-finite vector components, or wrong field types) fails with `malformed`; a dangling non-null reference fails with `missing_object`.
+
 ### costume-motion
 
 The root is an `AnimationClip` with a container path of the form `…/character/motion/costume_setting/…/<name>.anim`, compared without regard to case. Its outcomes other than an asset are those of [clip documents](clip-documents.md).
@@ -172,4 +201,4 @@ Tests on synthetic tables and assets cover the roles and their defaults, the col
 
 ## 6. Version
 
-`costume-model`: version 2, for version 2 of [model files](model.md). `costume-motion`, `costume-role` and `costume`: version 1. A change to any of the above, or to a format they use, changes the version.
+`costume-model`: version 2, for version 2 of [model files](model.md). `costume-optional-transform`, `costume-motion`, `costume-role` and `costume`: version 1. A change to any of the above, or to a format they use, changes the version.
